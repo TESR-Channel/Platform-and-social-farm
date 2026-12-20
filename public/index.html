@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FarmHub — ฟาร์มช่องอัตโนมัติ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="auth" class="auth hidden">
+  <div class="auth-card">
+    <div class="brand big">Farm<span>Hub</span></div>
+    <p class="muted">ระบบฟาร์มช่อง TikTok · YouTube · Facebook · Instagram</p>
+    <div class="tabs"><button data-auth="login" class="active">เข้าสู่ระบบ</button><button data-auth="signup">สมัครสมาชิก</button></div>
+    <form id="loginForm">
+      <label>ชื่อผู้ใช้หรืออีเมล<input name="username" required></label>
+      <label>รหัสผ่าน<input name="password" type="password" required></label>
+      <button class="primary">เข้าสู่ระบบ</button>
+      <p class="hint">ทดลอง: demo / demo1234</p>
+    </form>
+    <form id="signupForm" class="hidden">
+      <label>อีเมล<input name="email" type="email" required></label>
+      <label>ชื่อผู้ใช้<input name="username" required></label>
+      <label>รหัสผ่าน (8 ตัวขึ้นไป)<input name="password" type="password" minlength="8" required></label>
+      <button class="primary">สมัคร + ทดลองใช้ฟรี 7 วัน</button>
+    </form>
+    <p id="authErr" class="err"></p>
+  </div>
+</div>
+
+<div id="app" class="layout hidden">
+  <aside>
+    <div class="brand">Farm<span>Hub</span></div>
+    <nav>
+      <a href="#dashboard">ภาพรวม</a>
+      <a href="#jobs">งานโพสต์</a>
+      <a href="#channels">ช่องทั้งหมด</a>
+      <a href="#devices">มือถือ & กลุ่มเน็ต</a>
+      <a href="#videos">วิดีโอ</a>
+      <a href="#schedules">ตารางโพสต์อัตโนมัติ</a>
+      <a href="#platforms">วิธีทำแต่ละแพลตฟอร์ม</a>
+      <a href="#billing">แพ็กเกจ & ชำระเงิน</a>
+      <a href="#admin" id="adminLink" class="hidden">แอดมิน</a>
+    </nav>
+    <div class="me">
+      <div id="meName"></div>
+      <div id="mePlan" class="muted small"></div>
+      <button id="logout" class="ghost small">ออกจากระบบ</button>
+    </div>
+  </aside>
+  <main id="view"></main>
+</div>
+<div id="modal" class="modal hidden"><div class="modal-card" id="modalBody"></div></div>
+<script src="/app.js"></script>
+</body>
+</html>

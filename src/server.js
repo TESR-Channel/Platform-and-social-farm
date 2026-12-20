@@ -1,0 +1,350 @@
+const express = require('express');
+const crypto = require('crypto');
+const path = require('path');
+const { db, now } = require('./db');
+const { hashPassword, verifyPassword, createSession, requireAuth, requireSubscription } = require('./auth');
+const billing = require('./billing');
+const worker = require('./worker');
+const { generateCaptions } = require('./captions');
+
+const app = express();
+app.use(express.json({ limit: '10mb' }));
+app.use(express.text({ type: 'text/csv', limit: '20mb' }));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
+const uid = req => req.user.id;
+const token = p => `${p}_${crypto.randomBytes(20).toString('hex')}`;
+
+// ================= บัญชีผู้ใช้ =================
+app.post('/api/signup', wrap((req, res) => {
+  const { email, username, password } = req.body;
+  if (!email || !username || !password || password.length < 8) throw new Error('กรอกข้อมูลให้ครบ รหัสผ่านอย่างน้อย 8 ตัว');
+  const r = db.prepare('INSERT INTO users (email, username, password_hash) VALUES (?,?,?)').run(email.trim().toLowerCase(), username.trim(), hashPassword(password));
+  billing.startTrial(Number(r.lastInsertRowid));      // ทดลองใช้ฟรี 7 วัน
+  const t = createSession(Number(r.lastInsertRowid));
+  res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; Path=/; SameSite=Lax; Max-Age=2592000`);
+  res.json({ ok: true });
+}));
+
+app.post('/api/login', wrap((req, res) => {
+  const { username, password } = req.body;
+  const u = db.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(username, (username || '').toLowerCase());
+  if (!u || !verifyPassword(password, u.password_hash)) throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+  res.setHeader('Set-Cookie', `sid=${createSession(u.id)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=2592000`);
+  res.json({ ok: true });
+}));
+
+app.post('/api/logout', requireAuth, (req, res) => {
+  db.prepare('DELETE FROM sessions WHERE token = ?').run(req.sessionToken);
+  res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
+  res.json({ ok: true });
+});
+
+app.get('/api/me', requireAuth, (req, res) => {
+  const sub = billing.activeSubscription(uid(req));
+  res.json({ user: req.user, subscription: sub, plan: sub ? { id: sub.plan, ...billing.PLANS[sub.plan] } : null, usage: billing.usage(uid(req)) });
+});
+
+// ================= แพ็กเกจ / ชำระเงิน =================
+app.get('/api/plans', (req, res) => res.json(billing.PLANS));
+
+app.post('/api/billing/checkout', requireAuth, wrap(async (req, res) => {
+  const { plan } = req.body;
+  if (!billing.PLANS[plan]) throw new Error('ไม่พบแพ็กเกจ');
+  const r = await billing.createCheckout(req.user, plan, `${req.protocol}://${req.get('host')}`);
+  if (r.mode === 'mock') { billing.activate(uid(req), plan, 'mock'); return res.json({ ok: true, mode: 'mock' }); }
+  res.json(r);
+}));
+
+// Stripe webhook: ต่ออายุอัตโนมัติทุกเดือนเมื่อ Stripe ตัดบัตรสำเร็จ
+// (โปรดักชันต้องตรวจลายเซ็น Stripe-Signature ด้วย STRIPE_WEBHOOK_SECRET)
+app.post('/api/billing/stripe-webhook', wrap((req, res) => {
+  const ev = req.body;
+  if (ev.type === 'checkout.session.completed' || ev.type === 'invoice.paid') {
+    const o = ev.data.object;
+    const userId = Number(o.client_reference_id || o.metadata?.user_id);
+    if (userId) billing.activate(userId, o.metadata?.plan || 'starter', 'stripe', o.subscription);
+  }
+  res.json({ received: true });
+}));
+
+// ================= แอดมิน (เจ้าของระบบ) =================
+app.get('/api/admin/users', requireAuth, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'เฉพาะแอดมิน' });
+  const rows = db.prepare(`SELECT u.id, u.username, u.email, u.created_at,
+      (SELECT plan || ' / ' || status || ' / ถึง ' || substr(current_period_end,1,10) FROM subscriptions s WHERE s.user_id=u.id ORDER BY id DESC LIMIT 1) sub,
+      (SELECT COUNT(*) FROM channels c WHERE c.user_id=u.id) channels,
+      (SELECT COUNT(*) FROM devices d WHERE d.user_id=u.id) devices
+    FROM users u ORDER BY u.id DESC`).all();
+  res.json(rows);
+});
+app.post('/api/admin/grant', requireAuth, wrap((req, res) => {
+  if (req.user.role !== 'admin') throw new Error('เฉพาะแอดมิน');
+  billing.activate(Number(req.body.user_id), req.body.plan, 'manual');
+  res.json({ ok: true });
+}));
+
+// ฟีเจอร์ทั้งหมดด้านล่างต้องมีแพ็กเกจที่ยังใช้งานได้
+const guard = [requireAuth, requireSubscription];
+
+// ================= แพลตฟอร์ม (คู่มือแยกตามแพลตฟอร์ม) =================
+app.get('/api/platforms', (req, res) => res.json(worker.PLATFORMS));
+
+// ================= ช่อง (ไม่จำกัดจำนวน) =================
+app.get('/api/channels', guard, (req, res) => {
+  const { platform, grp, q, network_group_id } = req.query;
+  const page = Math.max(1, Number(req.query.page) || 1), limit = Math.min(500, Number(req.query.limit) || 50);
+  const w = ['c.user_id = ?'], a = [uid(req)];
+  if (platform) { w.push('c.platform = ?'); a.push(platform); }
+  if (grp) { w.push('c.grp = ?'); a.push(grp); }
+  if (network_group_id) { w.push('d.group_id = ?'); a.push(Number(network_group_id)); }
+  if (q) { w.push('(c.name LIKE ? OR c.handle LIKE ?)'); a.push(`%${q}%`, `%${q}%`); }
+  const from = `FROM channels c LEFT JOIN devices d ON d.id = c.device_id LEFT JOIN network_groups g ON g.id = d.group_id WHERE ${w.join(' AND ')}`;
+  const total = db.prepare(`SELECT COUNT(*) c ${from}`).get(...a).c;
+  const rows = db.prepare(`SELECT c.id, c.platform, c.name, c.handle, c.grp, c.method, c.device_id, c.affiliate_enabled, c.status,
+      (c.access_token IS NOT NULL) connected, d.name device_name, g.name group_name, g.network_label
+      ${from} ORDER BY c.id LIMIT ? OFFSET ?`).all(...a, limit, (page - 1) * limit);
+  res.json({ total, page, limit, rows });
+});
+
+app.get('/api/channels/stats', guard, (req, res) => {
+  res.json({
+    byPlatform: db.prepare('SELECT platform, COUNT(*) c FROM channels WHERE user_id=? GROUP BY platform').all(uid(req)),
+    byGroup: db.prepare('SELECT grp, COUNT(*) c FROM channels WHERE user_id=? GROUP BY grp ORDER BY grp').all(uid(req)),
+  });
+});
+
+const methodFor = p => (worker.PLATFORMS[p] ? worker.PLATFORMS[p].method : null);
+function insertChannel(userId, c) {
+  if (!methodFor(c.platform)) throw new Error(`แพลตฟอร์มไม่ถูกต้อง: ${c.platform}`);
+  return db.prepare(`INSERT INTO channels (user_id, platform, name, handle, grp, method, device_id, access_token, external_id, affiliate_enabled)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(userId, c.platform, c.name, c.handle || null, c.grp || null, c.method || methodFor(c.platform),
+    c.device_id ? Number(c.device_id) : null, c.access_token || null, c.external_id || null, c.affiliate_enabled ? 1 : 0);
+}
+
+app.post('/api/channels', guard, wrap((req, res) => res.json({ id: Number(insertChannel(uid(req), req.body).lastInsertRowid) })));
+
+// นำเข้าทีละเป็นพันช่องด้วย CSV: platform,name,handle,grp,device_serial,external_id,access_token,affiliate
+app.post('/api/channels/import', guard, wrap((req, res) => {
+  const lines = String(req.body.csv || req.body).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (/^platform/i.test(lines[0])) lines.shift();
+  const devBySerial = Object.fromEntries(db.prepare('SELECT serial, id FROM devices WHERE user_id=?').all(uid(req)).map(d => [d.serial, d.id]));
+  let ok = 0; const errors = [];
+  db.exec('BEGIN');
+  lines.forEach((l, i) => {
+    const [platform, name, handle, grp, serial, external_id, access_token, aff] = l.split(',').map(s => (s || '').trim());
+    try { insertChannel(uid(req), { platform: platform.toLowerCase(), name, handle, grp, device_id: devBySerial[serial], external_id, access_token, affiliate_enabled: aff === '1' }); ok++; }
+    catch (e) { errors.push(`แถว ${i + 1}: ${e.message}`); }
+  });
+  db.exec('COMMIT');
+  res.json({ imported: ok, errors: errors.slice(0, 50) });
+}));
+
+app.patch('/api/channels/:id', guard, wrap((req, res) => {
+  const f = ['name', 'handle', 'grp', 'device_id', 'access_token', 'external_id', 'affiliate_enabled', 'status'].filter(k => k in req.body);
+  if (!f.length) return res.json({ ok: true });
+  db.prepare(`UPDATE channels SET ${f.map(k => `${k}=?`).join(',')} WHERE id=? AND user_id=?`).run(...f.map(k => req.body[k]), Number(req.params.id), uid(req));
+  res.json({ ok: true });
+}));
+
+app.post('/api/channels/bulk-delete', guard, wrap((req, res) => {
+  const ids = (req.body.ids || []).map(Number);
+  const r = db.prepare(`DELETE FROM channels WHERE user_id=? AND id IN (${ids.map(() => '?').join(',') || 'NULL'})`).run(uid(req), ...ids);
+  res.json({ deleted: r.changes });
+}));
+
+// ================= กลุ่มเครือข่าย (Wi-Fi/เราเตอร์) + มือถือ =================
+app.get('/api/groups', guard, (req, res) => {
+  const rows = db.prepare(`SELECT g.*, (SELECT COUNT(*) FROM devices d WHERE d.group_id=g.id) devices,
+      (SELECT COUNT(*) FROM devices d WHERE d.group_id=g.id AND d.status!='offline') devices_online
+    FROM network_groups g WHERE g.user_id=? ORDER BY g.id`).all(uid(req));
+  // เตือนถ้ามีหลายกลุ่มออกเน็ตด้วย IP เดียวกัน (แปลว่าไม่ได้แยกเน็ตจริง)
+  const ipCount = {}; rows.forEach(r => { if (r.public_ip) ipCount[r.public_ip] = (ipCount[r.public_ip] || 0) + 1; });
+  rows.forEach(r => { r.ip_shared = r.public_ip && ipCount[r.public_ip] > 1; });
+  res.json(rows);
+});
+app.post('/api/groups', guard, wrap((req, res) => {
+  const t = token('grp');
+  const r = db.prepare('INSERT INTO network_groups (user_id, name, network_label, agent_token) VALUES (?,?,?,?)').run(uid(req), req.body.name, req.body.network_label || null, t);
+  res.json({ id: Number(r.lastInsertRowid), agent_token: t });
+}));
+app.delete('/api/groups/:id', guard, (req, res) => {
+  db.prepare('DELETE FROM network_groups WHERE id=? AND user_id=?').run(Number(req.params.id), uid(req));
+  res.json({ ok: true });
+});
+
+app.get('/api/devices', guard, (req, res) => {
+  const w = ['d.user_id=?'], a = [uid(req)];
+  if (req.query.group_id) { w.push('d.group_id=?'); a.push(Number(req.query.group_id)); }
+  res.json(db.prepare(`SELECT d.id, d.name, d.serial, d.status, d.last_seen, d.group_id, g.name group_name, g.network_label,
+      d.screenshot IS NOT NULL has_screen,
+      (SELECT COUNT(*) FROM channels c WHERE c.device_id=d.id) channels,
+      (SELECT c.name FROM job_items i JOIN channels c ON c.id=i.channel_id WHERE i.device_id=d.id AND i.status='running' LIMIT 1) working_on
+    FROM devices d LEFT JOIN network_groups g ON g.id=d.group_id WHERE ${w.join(' AND ')} ORDER BY d.group_id, d.id`).all(...a));
+});
+app.get('/api/devices/:id/screen', guard, (req, res) => {
+  const d = db.prepare('SELECT screenshot FROM devices WHERE id=? AND user_id=?').get(Number(req.params.id), uid(req));
+  res.json({ screenshot: d?.screenshot || null });
+});
+app.post('/api/devices', guard, wrap((req, res) => {
+  const limit = billing.PLANS[req.subscription?.plan || 'agency'].devices;
+  if (billing.usage(uid(req)).devices >= limit) throw new Error(`แพ็กเกจนี้ใช้มือถือได้ ${limit} เครื่อง กรุณาอัปเกรด`);
+  const r = db.prepare('INSERT INTO devices (user_id, group_id, name, serial) VALUES (?,?,?,?)').run(uid(req), req.body.group_id || null, req.body.name, req.body.serial || null);
+  res.json({ id: Number(r.lastInsertRowid) });
+}));
+
+// ================= API สำหรับโปรแกรม agent ของแต่ละกลุ่มเน็ต =================
+function agentAuth(req, res, next) {
+  const t = (req.headers.authorization || '').replace('Bearer ', '');
+  const g = db.prepare('SELECT * FROM network_groups WHERE agent_token=?').get(t);
+  if (!g) return res.status(401).json({ error: 'agent token ไม่ถูกต้อง' });
+  req.group = g; next();
+}
+// agent ส่งรายชื่อมือถือที่เสียบอยู่ + ภาพหน้าจอ ทุก ~10 วิ
+app.post('/api/agent/heartbeat', agentAuth, wrap((req, res) => {
+  const g = req.group, t = now();
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  db.prepare("UPDATE network_groups SET agent_status='online', last_seen=?, public_ip=? WHERE id=?").run(t, req.body.public_ip || ip, g.id);
+  const out = [];
+  for (const d of req.body.devices || []) {
+    let dev = db.prepare('SELECT * FROM devices WHERE user_id=? AND serial=?').get(g.user_id, d.serial);
+    if (!dev) {
+      const r = db.prepare('INSERT INTO devices (user_id, group_id, name, serial) VALUES (?,?,?,?)').run(g.user_id, g.id, d.model || d.serial, d.serial);
+      dev = { id: Number(r.lastInsertRowid) };
+    }
+    db.prepare(`UPDATE devices SET group_id=?, last_seen=?, status=CASE WHEN status='busy' THEN 'busy' ELSE 'online' END ${d.screenshot ? ', screenshot=?' : ''} WHERE id=?`)
+      .run(...[g.id, t, ...(d.screenshot ? [d.screenshot] : []), dev.id]);
+    out.push({ serial: d.serial, deviceId: dev.id });
+  }
+  res.json({ ok: true, devices: out });
+}));
+app.post('/api/agent/claim', agentAuth, wrap((req, res) => {
+  const dev = db.prepare('SELECT id FROM devices WHERE group_id=? AND serial=?').get(req.group.id, req.body.serial);
+  res.json({ task: dev ? worker.claimForDevice(dev.id) : null });
+}));
+app.post('/api/agent/report', agentAuth, wrap((req, res) => {
+  worker.finishItem(Number(req.body.itemId), !!req.body.ok, req.body.result, req.body.error);
+  res.json({ ok: true });
+}));
+
+// ================= วิดีโอ (จาก Google Drive) =================
+app.get('/api/videos', guard, (req, res) => res.json(db.prepare('SELECT * FROM videos WHERE user_id=? ORDER BY id DESC').all(uid(req))));
+app.post('/api/videos', guard, wrap((req, res) => {
+  const v = req.body;
+  const r = db.prepare('INSERT INTO videos (user_id, title, drive_file_id, url, description, product_url, ai_generated) VALUES (?,?,?,?,?,?,?)')
+    .run(uid(req), v.title, v.drive_file_id || null, v.url || null, v.description || null, v.product_url || null, v.ai_generated === false ? 0 : 1);
+  res.json({ id: Number(r.lastInsertRowid) });
+}));
+// ดึงรายชื่อวิดีโอทั้งโฟลเดอร์ใน Google Drive (โฟลเดอร์ที่ทีมเจนวิดีโอตรวจแล้ว)
+app.post('/api/videos/import-drive', guard, wrap(async (req, res) => {
+  const folder = String(req.body.folder || '').replace(/.*folders\//, '').replace(/[?/].*/, '');
+  const key = process.env.GOOGLE_API_KEY, tok = process.env.GOOGLE_DRIVE_TOKEN;
+  if (!key && !tok) throw new Error('ยังไม่ได้ตั้งค่า GOOGLE_API_KEY หรือ GOOGLE_DRIVE_TOKEN ที่เซิร์ฟเวอร์');
+  const q = encodeURIComponent(`'${folder}' in parents and mimeType contains 'video/' and trashed = false`);
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,description)&pageSize=1000${tok ? '' : `&key=${key}`}`,
+    { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error?.message || 'อ่าน Drive ไม่ได้');
+  let added = 0;
+  for (const f of j.files) {
+    if (db.prepare('SELECT 1 FROM videos WHERE user_id=? AND drive_file_id=?').get(uid(req), f.id)) continue;
+    db.prepare('INSERT INTO videos (user_id, title, drive_file_id, description) VALUES (?,?,?,?)').run(uid(req), f.name.replace(/\.\w+$/, ''), f.id, f.description || null);
+    added++;
+  }
+  res.json({ found: j.files.length, added });
+}));
+// ลิงก์ไฟล์วิดีโอสำหรับให้ Facebook/IG/agent ดาวน์โหลด
+app.get('/media/:id', wrap(async (req, res) => {
+  const v = db.prepare('SELECT * FROM videos WHERE id=?').get(Number(req.params.id));
+  if (!v) return res.status(404).end();
+  if (v.url) return res.redirect(v.url);
+  if (!v.drive_file_id) return res.status(404).end();
+  const key = process.env.GOOGLE_API_KEY, tok = process.env.GOOGLE_DRIVE_TOKEN;
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${v.drive_file_id}?alt=media${tok ? '' : `&key=${key}`}`, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
+  if (!r.ok) return res.status(502).end();
+  res.setHeader('Content-Type', r.headers.get('content-type') || 'video/mp4');
+  const { Readable } = require('stream');
+  Readable.fromWeb(r.body).pipe(res);
+}));
+
+app.post('/api/captions/preview', guard, wrap(async (req, res) => {
+  const v = db.prepare('SELECT * FROM videos WHERE id=? AND user_id=?').get(Number(req.body.video_id), uid(req));
+  if (!v) throw new Error('ไม่พบวิดีโอ');
+  res.json(await generateCaptions(v, Number(req.body.variants) || 3));
+}));
+
+// ================= งาน (Task) + ความคืบหน้า =================
+app.get('/api/jobs', guard, (req, res) => {
+  const ids = db.prepare('SELECT id FROM jobs WHERE user_id=? ORDER BY id DESC LIMIT 50').all(uid(req));
+  res.json(ids.map(r => worker.progress(r.id)));
+});
+app.post('/api/jobs', guard, wrap(async (req, res) => {
+  const sub = req.subscription, plan = billing.PLANS[sub?.plan || 'agency'];
+  const job = await worker.createJob(uid(req), req.body);
+  if (billing.usage(uid(req)).posts + job.items > plan.postsPerMonth) {
+    db.prepare('DELETE FROM jobs WHERE id=?').run(job.id);
+    throw new Error(`เกินโควตาโพสต์ต่อเดือนของแพ็กเกจ (${plan.postsPerMonth.toLocaleString()}) กรุณาอัปเกรด`);
+  }
+  res.json(job);
+}));
+app.get('/api/jobs/:id', guard, (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.prepare('SELECT 1 FROM jobs WHERE id=? AND user_id=?').get(id, uid(req))) return res.status(404).json({ error: 'ไม่พบงาน' });
+  const st = req.query.status;
+  const items = db.prepare(`SELECT i.id, i.platform, i.status, i.attempts, i.error, i.result, i.not_before, i.finished_at, c.name channel, d.name device, g.name grp
+    FROM job_items i JOIN channels c ON c.id=i.channel_id LEFT JOIN devices d ON d.id=i.device_id LEFT JOIN network_groups g ON g.id=i.group_id
+    WHERE i.job_id=? ${st ? 'AND i.status=?' : ''} ORDER BY CASE i.status WHEN 'running' THEN 0 WHEN 'failed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END, i.id LIMIT 200`)
+    .all(...(st ? [id, st] : [id]));
+  const job = db.prepare('SELECT captions FROM jobs WHERE id=?').get(id);
+  res.json({ progress: worker.progress(id), items, captions: JSON.parse(job.captions) });
+});
+app.post('/api/jobs/:id/cancel', guard, (req, res) => {
+  const id = Number(req.params.id);
+  db.prepare("UPDATE jobs SET status='canceled' WHERE id=? AND user_id=?").run(id, uid(req));
+  db.prepare("UPDATE job_items SET status='failed', error='ยกเลิกโดยผู้ใช้' WHERE job_id=? AND status='pending'").run(id);
+  res.json({ ok: true });
+});
+app.post('/api/jobs/:id/retry-failed', guard, (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.prepare('SELECT 1 FROM jobs WHERE id=? AND user_id=?').get(id, uid(req))) return res.status(404).end();
+  db.prepare("UPDATE job_items SET status='pending', attempts=0, not_before=? WHERE job_id=? AND status='failed' AND (device_id IS NOT NULL OR platform!='tiktok')").run(now(), id);
+  db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(id);
+  res.json({ ok: true });
+});
+
+// ================= ตารางโพสต์อัตโนมัติ =================
+app.get('/api/schedules', guard, (req, res) => res.json(db.prepare('SELECT * FROM schedules WHERE user_id=?').all(uid(req))));
+app.post('/api/schedules', guard, wrap((req, res) => {
+  const s = req.body;
+  const r = db.prepare('INSERT INTO schedules (user_id, name, drive_folder_id, times, days, target) VALUES (?,?,?,?,?,?)')
+    .run(uid(req), s.name, s.drive_folder_id || null, s.times, s.days || '0,1,2,3,4,5,6', JSON.stringify(s.target || {}));
+  res.json({ id: Number(r.lastInsertRowid) });
+}));
+app.delete('/api/schedules/:id', guard, (req, res) => {
+  db.prepare('DELETE FROM schedules WHERE id=? AND user_id=?').run(Number(req.params.id), uid(req)); res.json({ ok: true });
+});
+
+// ทุกนาที: ถ้าถึงเวลาที่ตั้งไว้ หยิบวิดีโอที่ยังโพสต์น้อยที่สุดมาสร้างงานให้อัตโนมัติ
+setInterval(async () => {
+  const tz = process.env.TZ_OFFSET_MIN ? Number(process.env.TZ_OFFSET_MIN) : 420; // เวลาไทย
+  const local = new Date(Date.now() + tz * 60000);
+  const hhmm = local.toISOString().slice(11, 16), day = String(local.getUTCDay()), minuteKey = local.toISOString().slice(0, 16);
+  for (const s of db.prepare('SELECT * FROM schedules WHERE enabled=1').all()) {
+    if (!s.times.split(',').map(x => x.trim()).includes(hhmm) || !s.days.split(',').includes(day) || s.last_run === minuteKey) continue;
+    if (!billing.activeSubscription(s.user_id)) continue;
+    db.prepare('UPDATE schedules SET last_run=? WHERE id=?').run(minuteKey, s.id);
+    const v = db.prepare('SELECT v.id FROM videos v WHERE v.user_id=? ORDER BY (SELECT COUNT(*) FROM jobs j WHERE j.video_id=v.id), v.id LIMIT 1').get(s.user_id);
+    if (!v) continue;
+    try { await worker.createJob(s.user_id, { ...JSON.parse(s.target), video_id: v.id, name: `${s.name} ${hhmm}` }); }
+    catch (e) { console.error('schedule', s.id, e.message); }
+  }
+}, 20000);
+
+const PORT = process.env.PORT || 3000;
+if (require.main === module) {
+  require('./seed').ensureSeed();
+  worker.start();
+  app.listen(PORT, () => console.log(`Farm app running on http://localhost:${PORT}`));
+}
+module.exports = app;
