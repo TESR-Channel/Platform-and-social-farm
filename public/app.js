@@ -27,7 +27,13 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(j.error || 'เกิดข้อผิดพลาด');
   return j;
 }
-const toast = msg => alert(msg);
+// แจ้งเตือนในหน้าเว็บ (ไม่ใช้ alert ของเบราว์เซอร์)
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 5000);
+}
+// ลิงก์ไฟล์จากเซิร์ฟเวอร์ (ภาพหน้าจอ สลิป) — โหมดเดโมออนไลน์จะแทนด้วยข้อมูลในเบราว์เซอร์
+const media = p => (window.FARM_DEMO?.media ? window.FARM_DEMO.media(p) : p);
 let ME = null, timer = null;
 
 // ---------------- auth ----------------
@@ -105,7 +111,7 @@ function route() {
   (PAGES[page] || PAGES.dashboard)().catch(e => { $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });
 }
 const view = html => { $('#view').innerHTML = html; };
-const modal = html => { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); };
+const modal = html => { clearInterval(window.__mt); $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); };
 $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 const closeModal = () => { $('#modal').classList.add('hidden'); clearInterval(window.__mt); };
 
@@ -334,7 +340,7 @@ PAGES.devices = async () => {
             ${d.status === 'offline' ? '<div class="scr">ออฟไลน์</div>' : ''}
             <div class="bot">${stat(d.status)}<div class="muted">${d.channels} ช่อง${d.working_on ? ` · ${esc(d.working_on)}` : ''}</div></div></div>`).join('') || '<p class="muted">ยังไม่มีมือถือ — เสียบมือถือที่คอม agent แล้วจะขึ้นมาเอง</p>'}</div></div>`;
       }).join('') || '<div class="card muted">ยังไม่มีกลุ่มเน็ต</div>'}`);
-    document.querySelectorAll('[data-frame]').forEach(img => { img.src = `/api/devices/${img.dataset.frame}/frame?t=${Date.now()}`; img.onerror = () => img.remove(); });
+    document.querySelectorAll('[data-frame]').forEach(img => { img.src = media(`/api/devices/${img.dataset.frame}/frame?t=${Date.now()}`); img.onerror = () => img.remove(); });
     document.querySelectorAll('[data-dev]').forEach(el => el.onclick = () => openRemote(devs.find(d => d.id == el.dataset.dev)));
     document.querySelectorAll('[data-updagent]').forEach(b => b.onclick = async () => { await api(`/api/groups/${b.dataset.updagent}/update-agent`, { method: 'POST' }); toast('สั่งอัปเดตแล้ว agent จะอัปเดตตัวเองเมื่อมือถือทำงานเสร็จ'); });
     document.querySelectorAll('[data-setup]').forEach(b => b.onclick = () => setup(groups.find(g => g.id == b.dataset.setup)));
@@ -375,7 +381,7 @@ function openRemote(d) {
   const img = $('#rScr'); let alive = true, last = 0, n = 0, t0 = Date.now();
   const send = cmd => api(`/api/devices/${d.id}/input`, { method: 'POST', body: cmd }).catch(e => toast(e.message));
   // ภาพสด: ขอภาพใหม่ทันทีที่ภาพเก่าโหลดเสร็จ
-  const next = () => { if (!alive || $('#modal').classList.contains('hidden')) { alive = false; return; } img.src = `/api/devices/${d.id}/frame?t=${Date.now()}`; };
+  const next = () => { if (!alive || $('#modal').classList.contains('hidden')) { alive = false; return; } img.src = media(`/api/devices/${d.id}/frame?t=${Date.now()}`); };
   img.onload = () => { n++; if (Date.now() - t0 > 2000) { $('#rFps').textContent = `${(n * 1000 / (Date.now() - t0)).toFixed(1)} fps`; n = 0; t0 = Date.now(); } setTimeout(next, 250); };
   img.onerror = () => { $('#rFps').textContent = 'รอภาพจาก agent...'; setTimeout(next, 1500); };
   api(`/api/devices/${d.id}/live`, { method: 'POST' }); next();
@@ -465,7 +471,7 @@ PAGES.billing = async () => {
         <p class="small muted">สลิปจะถูกเก็บใน Google Drive และบันทึกลง Google Sheet ของผู้ดูแล เมื่อแอดมินตรวจยอดเงินเข้าแล้วกดอนุมัติ แพ็กเกจจะต่ออายุให้ทันที</p></form></div></div>
     <div class="card"><h2>ประวัติการชำระเงิน</h2><table><tr><th>#</th><th>วันที่แจ้ง</th><th>แพ็กเกจ</th><th>ยอด</th><th>สถานะ</th><th></th></tr>
       ${hist.map(h => `<tr><td>${h.id}</td><td>${fmtTime(h.created_at + (h.created_at.includes('T') ? '' : 'Z'))}</td><td>${esc(plans[h.plan]?.name)} × ${h.months} เดือน</td><td>฿${fmt(h.amount)}</td>
-        <td>${pill(PC[h.status], PS[h.status])} ${h.reject_reason ? `<span class="small err">${esc(h.reject_reason)}</span>` : ''}</td><td><a href="/api/payments/${h.id}/slip" target="_blank" class="small">สลิป</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มี</td></tr>'}</table></div>`);
+        <td>${pill(PC[h.status], PS[h.status])} ${h.reject_reason ? `<span class="small err">${esc(h.reject_reason)}</span>` : ''}</td><td><a href="${media(`/api/payments/${h.id}/slip`)}" target="_blank" class="small">สลิป</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มี</td></tr>'}</table></div>`);
   const upd = () => { st.plan = $('#pPlan').value; st.months = $('#pMonths').value; $('#pAmt').textContent = `฿${fmt(info.prices[st.plan][st.months])}`;
     document.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('cur', x.dataset.pick === st.plan)); };
   $('#pPlan').value = st.plan; upd();
@@ -499,7 +505,7 @@ PAGES.admin = async () => {
       <div class="card"><div class="row"><h2 style="margin:0">การแจ้งชำระเงิน</h2><span class="spacer"></span>
         <div class="chips">${[['pending', 'รอตรวจ'], ['approved', 'อนุมัติแล้ว'], ['rejected', 'ไม่อนุมัติ'], ['', 'ทั้งหมด']].map(([k, l]) => `<button class="small ${filter === k ? 'on' : ''}" data-pf="${k}">${l}</button>`).join('')}</div></div>
         <div class="paylist" style="margin-top:12px">${pays.map(p => `<div class="pay">
-          <img src="/api/payments/${p.id}/slip" data-zoom="${p.id}" onerror="this.replaceWith(Object.assign(document.createElement('a'),{href:this.src,target:'_blank',textContent:'เปิดสลิป'}))">
+          <img src="${media(`/api/payments/${p.id}/slip`)}" data-zoom="${p.id}" onerror="this.replaceWith(Object.assign(document.createElement('a'),{href:this.src,target:'_blank',textContent:'เปิดสลิป'}))">
           <div><div class="row"><b>#${p.id} · ${esc(p.username)}</b> <span class="small muted">${esc(p.email)}</span> ${pill(PC[p.status], PS[p.status])}</div>
             <div style="font-size:22px;font-weight:700;margin:6px 0">฿${fmt(p.amount)}</div>
             <div class="small">แพ็กเกจ <b>${esc(plans[p.plan]?.name)}</b> × ${p.months} เดือน · โอนเมื่อ ${fmtTime(p.transfer_at)} · แจ้งเมื่อ ${fmtTime(p.created_at + 'Z')}</div>
