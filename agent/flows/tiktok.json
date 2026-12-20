@@ -1,0 +1,114 @@
+{
+  "_note": "ขั้นตอนกดในแอป — ใส่ได้หลายคำ (ข้อความปุ่ม, content-desc หรือ resource-id) ขึ้นต้นด้วย ~ = มีคำนี้อยู่ในข้อความ ถ้าแอปเปลี่ยนหน้าตาให้แก้ไฟล์นี้",
+  "package": "com.ss.android.ugc.trill",
+  "switchAccount": [
+    [
+      "Profile",
+      "โปรไฟล์"
+    ],
+    [
+      "~▼",
+      "Switch account",
+      "สลับบัญชี"
+    ],
+    [
+      "{handle}"
+    ]
+  ],
+  "upload": [
+    {
+      "find": [
+        "Create",
+        "สร้าง",
+        "~+"
+      ]
+    },
+    {
+      "find": [
+        "Upload",
+        "อัปโหลด"
+      ]
+    },
+    {
+      "find": [
+        "~FarmHub",
+        "Videos",
+        "วิดีโอ"
+      ],
+      "optional": true
+    },
+    {
+      "find": [
+        "~00:",
+        "~0:"
+      ],
+      "timeout": 10000
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ]
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ],
+      "optional": true
+    },
+    {
+      "type": "caption",
+      "find": [
+        "~Describe",
+        "~อธิบาย",
+        "~Add description",
+        "~เพิ่มคำอธิบาย"
+      ]
+    },
+    {
+      "type": "affiliate",
+      "steps": [
+        [
+          "Add link",
+          "เพิ่มลิงก์"
+        ],
+        [
+          "Products",
+          "สินค้า"
+        ],
+        [
+          "~Showcase",
+          "~โชว์เคส"
+        ],
+        [
+          "~Add",
+          "เพิ่ม"
+        ]
+      ]
+    },
+    {
+      "type": "aiLabel",
+      "steps": [
+        [
+          "More options",
+          "ตัวเลือกเพิ่มเติม"
+        ],
+        [
+          "~AI-generated",
+          "~สร้างโดย AI"
+        ]
+      ]
+    },
+    {
+      "find": [
+        "Post",
+        "โพสต์"
+      ]
+    }
+  ],
+  "profile": [
+    "Profile",
+    "โปรไฟล์"
+  ]
+}

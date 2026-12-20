@@ -69,7 +69,7 @@ async function checkChannels(userId, ids) {
 
 // ช่อง TikTok ที่รอให้ agent ของกลุ่มนี้ตรวจ
 function pendingDeviceChecks(groupId, limit = 30) {
-  return db.prepare(`SELECT c.id channelId, c.handle, d.serial FROM channels c JOIN devices d ON d.id=c.device_id
+  return db.prepare(`SELECT c.id channelId, c.handle, c.platform, d.serial FROM channels c JOIN devices d ON d.id=c.device_id
     WHERE d.group_id=? AND c.conn_status='checking' AND d.status!='offline' LIMIT ?`).all(groupId, limit);
 }
 

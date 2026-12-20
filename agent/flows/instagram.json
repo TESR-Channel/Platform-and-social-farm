@@ -1,0 +1,80 @@
+{
+  "package": "com.instagram.android",
+  "profile": [
+    "Profile",
+    "โปรไฟล์"
+  ],
+  "switchAccount": [
+    [
+      "Profile",
+      "โปรไฟล์"
+    ],
+    [
+      "~▼",
+      "~username"
+    ],
+    [
+      "{handle}"
+    ]
+  ],
+  "upload": [
+    {
+      "find": [
+        "Create",
+        "สร้าง",
+        "~New post"
+      ]
+    },
+    {
+      "find": [
+        "REEL",
+        "รีล"
+      ]
+    },
+    {
+      "find": [
+        "~FarmHub",
+        "~00:"
+      ]
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ]
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ],
+      "optional": true
+    },
+    {
+      "type": "caption",
+      "find": [
+        "~Write a caption",
+        "~เขียนคำบรรยาย"
+      ]
+    },
+    {
+      "type": "aiLabel",
+      "steps": [
+        [
+          "Advanced settings",
+          "การตั้งค่าขั้นสูง"
+        ],
+        [
+          "~AI label",
+          "~ป้ายกำกับ AI"
+        ]
+      ]
+    },
+    {
+      "find": [
+        "Share",
+        "แชร์"
+      ]
+    }
+  ]
+}

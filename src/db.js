@@ -181,6 +181,11 @@ addColumn('channels', 'conn_error', 'TEXT');
 addColumn('channels', 'conn_checked_at', 'TEXT');
 addColumn('network_groups', 'agent_version', 'TEXT');
 addColumn('network_groups', 'update_requested', 'INTEGER NOT NULL DEFAULT 0');
+// v0.3.0: เครื่องมือ (task) หลายแบบ + ตั้งเวลาต่อเครื่องมือ
+addColumn('jobs', 'tool', "TEXT NOT NULL DEFAULT 'auto_post_all'");
+addColumn('jobs', 'params', 'TEXT');
+addColumn('schedules', 'tool', "TEXT NOT NULL DEFAULT 'auto_post_all'");
+addColumn('schedules', 'params', 'TEXT');
 
 const now = () => new Date().toISOString();
 module.exports = { db, now };

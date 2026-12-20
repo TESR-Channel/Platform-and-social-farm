@@ -10,10 +10,13 @@ const version = require('./version');
 const conn = require('./connection');
 const payments = require('./payments');
 const fs = require('fs');
+const remote = require('./remote');
+const { TOOLS } = require('./tools');
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 app.use(express.text({ type: 'text/csv', limit: '20mb' }));
+app.use('/api/agent/frame', express.raw({ type: ['image/*'], limit: '12mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
@@ -189,6 +192,8 @@ app.post('/api/channels/:id/connect', guard, wrap(async (req, res) => {
 const methodFor = p => (worker.PLATFORMS[p] ? worker.PLATFORMS[p].method : null);
 function insertChannel(userId, c) {
   if (!methodFor(c.platform)) throw new Error(`แพลตฟอร์มไม่ถูกต้อง: ${c.platform}`);
+  if (c.method && !['api', 'device'].includes(c.method)) throw new Error('วิธีโพสต์ต้องเป็น api หรือ device');
+  if (c.method === 'device' || (!c.method && methodFor(c.platform) === 'device')) c.method = 'device';
   return db.prepare(`INSERT INTO channels (user_id, platform, name, handle, grp, method, device_id, access_token, external_id, affiliate_enabled)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(userId, c.platform, c.name, c.handle || null, c.grp || null, c.method || methodFor(c.platform),
     c.device_id ? Number(c.device_id) : null, c.access_token || null, c.external_id || null, c.affiliate_enabled ? 1 : 0);
@@ -213,7 +218,8 @@ app.post('/api/channels/import', guard, wrap((req, res) => {
 }));
 
 app.patch('/api/channels/:id', guard, wrap((req, res) => {
-  const f = ['name', 'handle', 'grp', 'device_id', 'access_token', 'external_id', 'affiliate_enabled', 'status'].filter(k => k in req.body);
+  if ('method' in req.body && !['api', 'device'].includes(req.body.method)) throw new Error('วิธีโพสต์ต้องเป็น api หรือ device');
+  const f = ['name', 'handle', 'grp', 'method', 'device_id', 'access_token', 'external_id', 'affiliate_enabled', 'status'].filter(k => k in req.body);
   if (!f.length) return res.json({ ok: true });
   db.prepare(`UPDATE channels SET ${f.map(k => `${k}=?`).join(',')} WHERE id=? AND user_id=?`).run(...f.map(k => req.body[k]), Number(req.params.id), uid(req));
   res.json({ ok: true });
@@ -258,6 +264,30 @@ app.get('/api/devices/:id/screen', guard, (req, res) => {
   const d = db.prepare('SELECT screenshot FROM devices WHERE id=? AND user_id=?').get(Number(req.params.id), uid(req));
   res.json({ screenshot: d?.screenshot || null });
 });
+// ---------- รีโมทหน้าจอ ----------
+const ownDevice = (req) => db.prepare(`SELECT d.*, g.agent_token FROM devices d LEFT JOIN network_groups g ON g.id=d.group_id WHERE d.id=? AND d.user_id=?`).get(Number(req.params.id), uid(req));
+app.post('/api/devices/:id/live', guard, (req, res) => {
+  const d = ownDevice(req); if (!d) return res.status(404).json({ error: 'ไม่พบอุปกรณ์' });
+  remote.touch(d.id); res.json({ ok: true, status: d.status });
+});
+app.get('/api/devices/:id/frame', guard, (req, res) => {
+  const d = ownDevice(req); if (!d) return res.status(404).end();
+  remote.touch(d.id);
+  const f = (d.agent_token || '').startsWith('sim_') ? remote.simFrame(d, worker.simState.get(d.id)) : remote.getFrame(d.id);
+  if (!f) return res.status(204).end();
+  res.setHeader('Content-Type', f.type); res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Frame-Age', String(Date.now() - f.ts));
+  res.end(f.buf);
+});
+app.post('/api/devices/:id/input', guard, wrap((req, res) => {
+  const d = ownDevice(req); if (!d) throw new Error('ไม่พบอุปกรณ์');
+  if (d.status === 'offline') throw new Error('อุปกรณ์ออฟไลน์');
+  const cmd = req.body;
+  if (cmd.type === 'install' && !/^data:.*;base64,/.test(cmd.apk || '')) throw new Error('ไฟล์ APK ไม่ถูกต้อง');
+  if ((d.agent_token || '').startsWith('sim_')) { remote.simApply(d.id, cmd); return res.json({ ok: true, simulated: true }); }
+  res.json({ ok: true, id: remote.enqueue(d.id, cmd, req.user) });
+}));
+app.get('/api/devices/:id/log', guard, (req, res) => { const d = ownDevice(req); res.json(d ? remote.getLog(d.id) : []); });
+
 app.post('/api/devices', guard, wrap((req, res) => {
   const limit = billing.PLANS[req.subscription?.plan || 'agency'].devices;
   if (billing.usage(uid(req)).devices >= limit) throw new Error(`แพ็กเกจนี้ใช้มือถือได้ ${limit} เครื่อง กรุณาอัปเกรด`);
@@ -293,6 +323,26 @@ app.post('/api/agent/heartbeat', agentAuth, wrap((req, res) => {
   if (g.update_requested) db.prepare('UPDATE network_groups SET update_requested=0 WHERE id=?').run(g.id);
   res.json({ ok: true, devices: out, checks: conn.pendingDeviceChecks(g.id), latestAgentVersion: latest, update: !!update });
 }));
+// agent ถามถี่ๆ ว่ามีคนเปิดดูหน้าจอเครื่องไหน + คำสั่งรีโมทที่รอ
+app.post('/api/agent/sync', agentAuth, (req, res) => {
+  const out = {};
+  for (const serial of req.body.serials || []) {
+    const d = db.prepare('SELECT id FROM devices WHERE group_id=? AND serial=?').get(req.group.id, serial);
+    if (d) out[serial] = { live: remote.isLive(d.id), commands: remote.take(d.id) };
+  }
+  res.json(out);
+});
+app.post('/api/agent/frame', agentAuth, (req, res) => {
+  const d = db.prepare('SELECT id FROM devices WHERE group_id=? AND serial=?').get(req.group.id, req.query.serial);
+  if (d && Buffer.isBuffer(req.body)) remote.putFrame(d.id, req.body, req.headers['content-type'], Number(req.query.w), Number(req.query.h));
+  res.json({ ok: true });
+});
+app.post('/api/agent/log', agentAuth, (req, res) => {
+  const d = db.prepare('SELECT id FROM devices WHERE group_id=? AND serial=?').get(req.group.id, req.body.serial);
+  if (d) remote.log(d.id, req.body.text);
+  res.json({ ok: true });
+});
+
 // ผลการเช็กว่ามือถือล็อกอินช่อง TikTok นั้นอยู่จริงไหม
 app.post('/api/agent/check-result', agentAuth, wrap((req, res) => {
   const ch = db.prepare('SELECT c.id FROM channels c JOIN devices d ON d.id=c.device_id WHERE c.id=? AND d.group_id=?').get(Number(req.body.channelId), req.group.id);
@@ -300,10 +350,11 @@ app.post('/api/agent/check-result', agentAuth, wrap((req, res) => {
   res.json({ ok: true });
 }));
 // ไฟล์ agent เวอร์ชันล่าสุด (agent ดาวน์โหลดไปอัปเดตตัวเอง)
-const AGENT_FILES = ['agent.js', 'tiktok-flow.json', 'version.json'];
-app.get('/api/agent/files/:name', agentAuth, (req, res) => {
-  if (!AGENT_FILES.includes(req.params.name)) return res.status(404).end();
-  res.sendFile(path.join(__dirname, '..', 'agent', req.params.name));
+const AGENT_FILES = ['agent.js', 'version.json', 'flows/tiktok.json', 'flows/youtube.json', 'flows/facebook.json', 'flows/instagram.json'];
+app.get('/api/agent/files', agentAuth, (req, res) => res.json(AGENT_FILES));
+app.get('/api/agent/file', agentAuth, (req, res) => {
+  if (!AGENT_FILES.includes(req.query.name)) return res.status(404).end();
+  res.sendFile(path.join(__dirname, '..', 'agent', req.query.name));
 });
 app.post('/api/groups/:id/update-agent', guard, (req, res) => {
   db.prepare('UPDATE network_groups SET update_requested=1 WHERE id=? AND user_id=?').run(Number(req.params.id), uid(req));
@@ -364,6 +415,24 @@ app.post('/api/captions/preview', guard, wrap(async (req, res) => {
   res.json(await generateCaptions(v, Number(req.body.variants) || 3));
 }));
 
+// ================= เครื่องมือ (Tools) =================
+app.get('/api/tools', (req, res) => res.json(TOOLS));
+// กดรันทันที (หรือส่ง scheduled_at มาเพื่อตั้งเวลาครั้งเดียว)
+app.post('/api/tools/:tool/run', guard, wrap(async (req, res) => {
+  const tool = TOOLS[req.params.tool]; if (!tool) throw new Error('ไม่พบเครื่องมือ');
+  if (tool.instant) {
+    const ids = req.body.platforms?.length ? db.prepare(`SELECT id FROM channels WHERE user_id=? AND platform IN (${req.body.platforms.map(() => '?').join(',')})`).all(uid(req), ...req.body.platforms).map(r => r.id) : undefined;
+    return res.json({ instant: true, ...(await conn.checkChannels(uid(req), ids)) });
+  }
+  const plan = billing.PLANS[req.subscription?.plan || 'agency'];
+  const job = await worker.createJob(uid(req), { skip_unconnected: true, ...req.body, tool: req.params.tool });
+  if (tool.needsVideo && billing.usage(uid(req)).posts + job.items > plan.postsPerMonth) {
+    db.prepare('DELETE FROM jobs WHERE id=?').run(job.id);
+    throw new Error(`เกินโควตาโพสต์ต่อเดือนของแพ็กเกจ (${plan.postsPerMonth.toLocaleString()}) กรุณาอัปเกรด`);
+  }
+  res.json(job);
+}));
+
 // ================= งาน (Task) + ความคืบหน้า =================
 app.get('/api/jobs', guard, (req, res) => {
   const ids = db.prepare('SELECT id FROM jobs WHERE user_id=? ORDER BY id DESC LIMIT 50').all(uid(req));
@@ -386,8 +455,8 @@ app.get('/api/jobs/:id', guard, (req, res) => {
     FROM job_items i JOIN channels c ON c.id=i.channel_id LEFT JOIN devices d ON d.id=i.device_id LEFT JOIN network_groups g ON g.id=i.group_id
     WHERE i.job_id=? ${st ? 'AND i.status=?' : ''} ORDER BY CASE i.status WHEN 'running' THEN 0 WHEN 'failed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END, i.id LIMIT 200`)
     .all(...(st ? [id, st] : [id]));
-  const job = db.prepare('SELECT captions FROM jobs WHERE id=?').get(id);
-  res.json({ progress: worker.progress(id), items, captions: JSON.parse(job.captions) });
+  const job = db.prepare('SELECT captions, params FROM jobs WHERE id=?').get(id);
+  res.json({ progress: worker.progress(id), items, captions: job.captions ? JSON.parse(job.captions) : null, params: JSON.parse(job.params || '{}') });
 });
 app.post('/api/jobs/:id/cancel', guard, (req, res) => {
   const id = Number(req.params.id);
@@ -407,8 +476,9 @@ app.post('/api/jobs/:id/retry-failed', guard, (req, res) => {
 app.get('/api/schedules', guard, (req, res) => res.json(db.prepare('SELECT * FROM schedules WHERE user_id=?').all(uid(req))));
 app.post('/api/schedules', guard, wrap((req, res) => {
   const s = req.body;
-  const r = db.prepare('INSERT INTO schedules (user_id, name, drive_folder_id, times, days, target) VALUES (?,?,?,?,?,?)')
-    .run(uid(req), s.name, s.drive_folder_id || null, s.times, s.days || '0,1,2,3,4,5,6', JSON.stringify(s.target || {}));
+  if (!TOOLS[s.tool || 'auto_post_all']) throw new Error('ไม่พบเครื่องมือ');
+  const r = db.prepare('INSERT INTO schedules (user_id, name, drive_folder_id, times, days, target, tool, params) VALUES (?,?,?,?,?,?,?,?)')
+    .run(uid(req), s.name, s.drive_folder_id || null, s.times, s.days || '0,1,2,3,4,5,6', JSON.stringify(s.target || {}), s.tool || 'auto_post_all', JSON.stringify(s.params || {}));
   res.json({ id: Number(r.lastInsertRowid) });
 }));
 app.delete('/api/schedules/:id', guard, (req, res) => {
@@ -424,9 +494,11 @@ setInterval(async () => {
     if (!s.times.split(',').map(x => x.trim()).includes(hhmm) || !s.days.split(',').includes(day) || s.last_run === minuteKey) continue;
     if (!billing.activeSubscription(s.user_id)) continue;
     db.prepare('UPDATE schedules SET last_run=? WHERE id=?').run(minuteKey, s.id);
-    const v = db.prepare('SELECT v.id FROM videos v WHERE v.user_id=? ORDER BY (SELECT COUNT(*) FROM jobs j WHERE j.video_id=v.id), v.id LIMIT 1').get(s.user_id);
-    if (!v) continue;
-    try { await worker.createJob(s.user_id, { ...JSON.parse(s.target), video_id: v.id, name: `${s.name} ${hhmm}` }); }
+    const tool = TOOLS[s.tool] || TOOLS.auto_post_all;
+    if (tool.instant) { conn.checkChannels(s.user_id).catch(() => {}); continue; }
+    const v = tool.needsVideo ? db.prepare('SELECT v.id FROM videos v WHERE v.user_id=? ORDER BY (SELECT COUNT(*) FROM jobs j WHERE j.video_id=v.id), v.id LIMIT 1').get(s.user_id) : null;
+    if (tool.needsVideo && !v) continue;
+    try { await worker.createJob(s.user_id, { skip_unconnected: true, ...JSON.parse(s.target), params: JSON.parse(s.params || '{}'), tool: s.tool, video_id: v?.id, name: `${s.name} ${hhmm}` }); }
     catch (e) { console.error('schedule', s.id, e.message); }
   }
 }, 20000);

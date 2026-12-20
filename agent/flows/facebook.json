@@ -1,0 +1,63 @@
+{
+  "package": "com.facebook.katana",
+  "profile": [
+    "Profile",
+    "โปรไฟล์"
+  ],
+  "switchAccount": [
+    [
+      "Menu",
+      "เมนู"
+    ],
+    [
+      "~Switch",
+      "~สลับ"
+    ],
+    [
+      "{handle}"
+    ]
+  ],
+  "upload": [
+    {
+      "find": [
+        "Reel",
+        "รีล",
+        "~Create reel"
+      ]
+    },
+    {
+      "find": [
+        "~FarmHub",
+        "~00:"
+      ]
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ]
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ],
+      "optional": true
+    },
+    {
+      "type": "caption",
+      "find": [
+        "~Describe",
+        "~อธิบาย"
+      ]
+    },
+    {
+      "find": [
+        "Share now",
+        "แชร์เลย",
+        "Share",
+        "แชร์"
+      ]
+    }
+  ]
+}
