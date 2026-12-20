@@ -68,3 +68,16 @@ pre{padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 .checks{display:flex;gap:12px;flex-wrap:wrap}.checks label{display:flex;gap:6px;align-items:center;font-weight:400;margin:0}.checks input{width:auto;margin:0}
 .steps li{margin-bottom:6px}
 .pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:10px}
+
+.ver{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:#262b31;color:#b8bec6;border:1px solid #3a4048;vertical-align:middle;position:relative}
+.ver.has-update{background:var(--acc);color:#fff;border-color:var(--acc)}
+.ver.has-update::after{content:'อัปเดต';margin-left:4px}
+.banner{border-radius:10px;padding:12px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.banner.bad{background:#ffebe9;border:1px solid #ffcecb}.banner.warn{background:#fff8c5;border:1px solid #eedc82}.banner.info{background:#ddf4ff;border:1px solid #b6e3ff}
+.c-ok{background:#dafbe1;color:var(--ok)}.c-bad{background:#ffebe9;color:var(--bad)}.c-mid{background:#eef0f3;color:var(--muted)}.c-checking{background:#ddf4ff;color:var(--acc2)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chips button{border-radius:99px}
+.chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.slip{max-width:100%;max-height:420px;border:1px solid var(--line);border-radius:8px}
+.paylist .pay{display:grid;grid-template-columns:140px 1fr auto;gap:16px;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;background:#fff}
+.paylist .pay img{width:140px;height:190px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in}
+.bankbox{background:#14171b;color:#fff;border-radius:12px;padding:18px}.bankbox .no{font-size:24px;font-weight:700;letter-spacing:1px}

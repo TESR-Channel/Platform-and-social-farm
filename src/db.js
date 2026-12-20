@@ -148,5 +148,39 @@ CREATE TABLE IF NOT EXISTS schedules (
 );
 `);
 
+// การแจ้งชำระเงิน (แนบสลิป) รอแอดมินตรวจ/อนุมัติ — ซิงก์กับ Google Sheet + Google Drive
+db.exec(`CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL,
+  months INTEGER NOT NULL DEFAULT 1,
+  amount INTEGER NOT NULL,
+  method TEXT NOT NULL DEFAULT 'transfer',          -- transfer | promptpay
+  transfer_at TEXT,
+  note TEXT,
+  slip_file TEXT,                                   -- ไฟล์สลิปในเครื่อง (สำรอง)
+  slip_url TEXT,                                    -- ลิงก์สลิปใน Google Drive
+  status TEXT NOT NULL DEFAULT 'pending',           -- pending | approved | rejected
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  reject_reason TEXT,
+  auto_verified INTEGER NOT NULL DEFAULT 0,         -- อนาคต: ตรวจสลิปอัตโนมัติ
+  sheet_row INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pay_status ON payments(status);`);
+
+// อัปเกรดฐานข้อมูลเดิมแบบไม่ลบข้อมูล (เพิ่มคอลัมน์ใหม่ของเวอร์ชันถัดไป)
+function addColumn(table, col, def) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+// v0.2.0: สถานะการเชื่อมต่อรายช่อง + เวอร์ชัน agent
+addColumn('channels', 'conn_status', "TEXT NOT NULL DEFAULT 'unknown'");
+addColumn('channels', 'conn_error', 'TEXT');
+addColumn('channels', 'conn_checked_at', 'TEXT');
+addColumn('network_groups', 'agent_version', 'TEXT');
+addColumn('network_groups', 'update_requested', 'INTEGER NOT NULL DEFAULT 0');
+
 const now = () => new Date().toISOString();
 module.exports = { db, now };

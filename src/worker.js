@@ -4,6 +4,7 @@ const { db, now } = require('./db');
 const { PLATFORMS, postViaApi, simulate } = require('./platforms');
 const { generateCaptions } = require('./captions');
 const { activeSubscription, PLANS } = require('./billing');
+const conn = require('./connection');
 
 const MAX_ATTEMPTS = 3;
 const running = new Map(); // userId -> จำนวน api item ที่กำลังรัน
@@ -18,7 +19,11 @@ async function createJob(userId, opts) {
   if (opts.platforms?.length) { where.push(`c.platform IN (${opts.platforms.map(() => '?').join(',')})`); args.push(...opts.platforms); }
   if (opts.grps?.length) { where.push(`c.grp IN (${opts.grps.map(() => '?').join(',')})`); args.push(...opts.grps); }
   if (opts.network_group_ids?.length) { where.push(`d.group_id IN (${opts.network_group_ids.map(() => '?').join(',')})`); args.push(...opts.network_group_ids.map(Number)); }
+  // ข้ามช่องที่รู้แล้วว่าเชื่อมต่อไม่ได้ (โทเคนหมดอายุ, มือถือออฟไลน์, ไม่ได้ล็อกอิน ฯลฯ)
+  if (opts.skip_unconnected) where.push(`(${conn.EFFECTIVE_SQL}) NOT IN (${conn.BAD.map(x => `'${x}'`).join(',')})`);
   if (opts.channel_ids?.length) { where.push(`c.id IN (${opts.channel_ids.map(() => '?').join(',')})`); args.push(...opts.channel_ids.map(Number)); }
+  const skipped = opts.skip_unconnected ? db.prepare(`SELECT COUNT(*) n FROM channels c LEFT JOIN devices d ON d.id=c.device_id
+    WHERE c.user_id=? AND (${conn.EFFECTIVE_SQL}) IN (${conn.BAD.map(x => `'${x}'`).join(',')})`).get(userId).n : 0;
   const channels = db.prepare(`SELECT c.*, d.group_id FROM channels c LEFT JOIN devices d ON d.id = c.device_id WHERE ${where.join(' AND ')}`).all(...args);
   if (!channels.length) throw new Error('ไม่มีช่องที่ตรงกับเงื่อนไข');
 
@@ -45,7 +50,7 @@ async function createJob(userId, opts) {
         bad ? 'failed' : 'pending', bad ? 'ช่องนี้ยังไม่ได้ผูกมือถือ' : null);
     }
     db.exec('COMMIT');
-    return { id: jobId, items: channels.length, captionSource: captions.source };
+    return { id: jobId, items: channels.length, skipped, captionSource: captions.source };
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
@@ -189,11 +194,18 @@ function tick() {
 
   // กลุ่มเน็ตจำลอง (สำหรับเดโม) — ทำตัวเหมือน agent จริง
   const sims = db.prepare("SELECT d.id FROM devices d JOIN network_groups g ON g.id=d.group_id WHERE g.agent_token LIKE 'sim_%'").all();
-  db.prepare("UPDATE network_groups SET agent_status='online', last_seen=? WHERE agent_token LIKE 'sim_%'").run(t);
+  db.prepare("UPDATE network_groups SET agent_status='online', last_seen=?, agent_version=? WHERE agent_token LIKE 'sim_%'").run(t, require('./version').agentVersion());
   for (const { id } of sims) {
     if (simBusy.has(id)) continue;
     simBusy.add(id);
     runSimulatedDevice(id).finally(() => simBusy.delete(id));
+  }
+
+  // กลุ่มจำลอง: ตอบผลเช็กล็อกอิน TikTok (เดโม: บางช่องจะ "ไม่ได้ล็อกอิน")
+  for (const c of db.prepare(`SELECT c.id FROM channels c JOIN devices d ON d.id=c.device_id JOIN network_groups g ON g.id=d.group_id
+                              WHERE c.conn_status='checking' AND g.agent_token LIKE 'sim_%'`).all()) {
+    if (c.id % 37 === 0) conn.setStatus(c.id, 'not_logged_in', 'เปิดแอปแล้วไม่พบบัญชีนี้ในมือถือ');
+    else conn.setStatus(c.id, 'ok');
   }
 
   // agent จริงที่ไม่ส่งสัญญาณเกิน 60 วิ = ออฟไลน์

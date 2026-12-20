@@ -5,7 +5,9 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawn } = require('child_process');
 const FLOW = require('./tiktok-flow.json');
+const AGENT_VERSION = require('./version.json').version;
 
 const SERVER = process.env.SERVER || 'http://localhost:3000';
 const TOKEN = process.env.AGENT_TOKEN;
@@ -105,8 +107,47 @@ async function heartbeat() {
   const withShots = Date.now() - lastShot > SCREEN_EVERY_MS;
   if (withShots) lastShot = Date.now();
   const payload = await Promise.all(devs.map(async d => ({ ...d, screenshot: withShots ? await screenshot(d.serial).catch(() => null) : null })));
-  await call('/api/agent/heartbeat', { devices: payload });
+  const r = await call('/api/agent/heartbeat', { devices: payload, agent_version: AGENT_VERSION });
+  if (r.update) await selfUpdate(r.latestAgentVersion);
+  for (const c of r.checks || []) if (!busy.has(c.serial)) checkLogin(c).catch(e => console.error(e.message));
   return devs;
+}
+
+// ---------- อัปเดตตัวเองอัตโนมัติ: ดึงไฟล์ล่าสุดจากเว็บ แล้วเปิดตัวเองใหม่ ----------
+let updating = false;
+async function selfUpdate(latest) {
+  if (updating || busy.size) return;                 // รอให้มือถือทุกเครื่องโพสต์เสร็จก่อน
+  updating = true;
+  console.log(`อัปเดต agent ${AGENT_VERSION} -> ${latest}`);
+  try {
+    for (const f of ['agent.js', 'tiktok-flow.json', 'version.json']) {
+      const r = await fetch(`${SERVER}/api/agent/files/${f}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+      if (!r.ok) throw new Error(`ดาวน์โหลด ${f} ไม่ได้`);
+      fs.writeFileSync(path.join(__dirname, `${f}.new`), Buffer.from(await r.arrayBuffer()));
+    }
+    for (const f of ['agent.js', 'tiktok-flow.json', 'version.json']) fs.renameSync(path.join(__dirname, `${f}.new`), path.join(__dirname, f));
+    spawn(process.execPath, [__filename], { stdio: 'inherit', detached: true, env: process.env }).unref();
+    process.exit(0);
+  } catch (e) { console.error('อัปเดตไม่สำเร็จ:', e.message); updating = false; }
+}
+
+// ---------- เช็กว่ามือถือเครื่องนี้ล็อกอินช่อง TikTok นี้อยู่จริงไหม ----------
+async function checkLogin({ channelId, handle, serial }) {
+  busy.add(serial);
+  try {
+    const h = (handle || '').replace('@', '');
+    await shell(serial, `monkey -p ${FLOW.package} -c android.intent.category.LAUNCHER 1`);
+    await sleep(5000);
+    await tap(serial, FLOW.switchAccount[0], { optional: true });         // เข้าหน้าโปรไฟล์
+    let found = !!findNode(await dumpUi(serial), [`~${h}`]);
+    if (!found && await tap(serial, FLOW.switchAccount[1], { optional: true, timeout: 5000 })) {
+      found = !!findNode(await dumpUi(serial), [`~${h}`]);                 // ดูในรายการสลับบัญชี
+      await shell(serial, 'input keyevent KEYCODE_BACK');
+    }
+    await call('/api/agent/check-result', found ? { channelId, ok: true } : { channelId, ok: false, error: `ไม่พบบัญชี @${h} ในแอป TikTok ของมือถือนี้` });
+  } catch (e) {
+    await call('/api/agent/check-result', { channelId, ok: false, status: 'unknown', error: `เช็กไม่สำเร็จ: ${e.message}` }).catch(() => {});
+  } finally { busy.delete(serial); }
 }
 async function work(serial) {
   busy.add(serial);
@@ -119,7 +160,7 @@ async function work(serial) {
   } finally { busy.delete(serial); }
 }
 (async function main() {
-  console.log(`FarmHub agent -> ${SERVER}`);
+  console.log(`FarmHub agent v${AGENT_VERSION} -> ${SERVER}`);
   for (;;) {
     try {
       const devs = await heartbeat();

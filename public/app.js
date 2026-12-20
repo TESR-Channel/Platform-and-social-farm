@@ -6,6 +6,9 @@ const ST = { pending: 'รอคิว', running: 'กำลังทำ', done:
 const pill = (cls, text) => `<span class="pill ${cls}">${esc(text)}</span>`;
 const plat = p => pill(`p-${p}`, PL[p] || p);
 const stat = s => pill(`s-${s}`, ST[s] || s);
+const CONN_CLS = { ok: 'c-ok', unknown: 'c-mid', checking: 'c-checking' };
+const CONN_TH = { ok: 'เชื่อมต่อได้', unknown: 'ยังไม่ได้ตรวจ', checking: 'กำลังตรวจ...', no_token: 'ยังไม่เชื่อมบัญชี', token_invalid: 'โทเคนหมดอายุ/ผิด', no_device: 'ยังไม่ผูกมือถือ', device_offline: 'มือถือออฟไลน์', not_logged_in: 'มือถือไม่ได้ล็อกอินช่องนี้' };
+const connPill = (c, err) => `<span class="pill ${CONN_CLS[c] || 'c-bad'}" title="${esc(err || '')}">${c === 'ok' ? '🟢' : CONN_CLS[c] ? '⚪' : '🔴'} ${esc(CONN_TH[c] || c)}</span>`;
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
 const fmtTime = t => t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
 function fmtEta(sec) {
@@ -20,7 +23,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { showAuth(); throw new Error(j.error); }
-  if (r.status === 402) { location.hash = '#billing'; throw new Error(j.error); }
+  if (r.status === 402) { if (!location.hash.startsWith('#billing')) location.hash = '#billing'; throw new Error(j.error); }
   if (!r.ok) throw new Error(j.error || 'เกิดข้อผิดพลาด');
   return j;
 }
@@ -43,14 +46,61 @@ async function boot() {
   try { ME = await api('/api/me'); } catch { return; }
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#meName').textContent = ME.user.username;
-  $('#mePlan').textContent = ME.plan ? `${ME.plan.name} · ${ST[ME.subscription.status]} ถึง ${fmtTime(ME.subscription.current_period_end)}` : 'ยังไม่มีแพ็กเกจ';
+  $('#mePlan').textContent = ME.user.role === 'admin' ? 'ผู้ดูแลระบบ' : ME.plan ? `${ME.plan.name} · ใช้ได้ถึง ${fmtTime(ME.subscription.current_period_end)}` : 'ยังไม่มีแพ็กเกจที่ใช้งานได้';
   $('#adminLink').classList.toggle('hidden', ME.user.role !== 'admin');
+  $('#verBtn').textContent = `v${ME.version}`;
+  drawBanner(); checkVersion();
   route();
 }
+
+// ---------- แถบแจ้งเตือนแพ็กเกจ ----------
+function drawBanner() {
+  let h = '';
+  const daysLeft = ME.subscription ? Math.ceil((new Date(ME.subscription.current_period_end) - Date.now()) / 864e5) : 0;
+  if (ME.user.role === 'admin') h = '';
+  else if (ME.pendingPayment) h = `<div class="banner info">⏳ ได้รับสลิปชำระเงิน ฿${fmt(ME.pendingPayment.amount)} แล้ว กำลังรอแอดมินตรวจสอบ เมื่ออนุมัติแล้วจะใช้งานได้ทันที</div>`;
+  else if (!ME.subscription) h = `<div class="banner bad">🔒 ${ME.lastSubscription ? `แพ็กเกจหมดอายุเมื่อ ${fmtTime(ME.lastSubscription.current_period_end)}` : 'ยังไม่ได้ชำระค่าบริการ'} — ต้องชำระเงินก่อนจึงจะใช้งานโปรแกรมได้ <span class="spacer"></span><a href="#billing"><button class="primary small">ชำระเงิน / แนบสลิป</button></a></div>`;
+  else if (daysLeft <= 5) h = `<div class="banner warn">⚠️ แพ็กเกจจะหมดอายุในอีก ${daysLeft} วัน (${fmtTime(ME.subscription.current_period_end)}) <span class="spacer"></span><a href="#billing"><button class="small">ต่ออายุ</button></a></div>`;
+  $('#banner').innerHTML = h;
+}
+
+// ---------- เลขเวอร์ชัน + ปุ่มอัปเดต ----------
+let VER = null;
+async function checkVersion(force) {
+  try { VER = await api(`/api/version${force ? '?force=1' : ''}`); } catch { return; }
+  $('#verBtn').classList.toggle('has-update', VER.updateAvailable);
+}
+setInterval(() => ME && checkVersion(), 30 * 60000);
+$('#verBtn').onclick = async () => {
+  modal('<p class="muted">กำลังเช็กเวอร์ชันล่าสุด...</p>');
+  await checkVersion(true);
+  const v = VER || {};
+  const isAdmin = ME.user.role === 'admin';
+  $('#modalBody').innerHTML = `<h2>เวอร์ชันโปรแกรม</h2>
+    <table><tr><td>เวอร์ชันที่ใช้อยู่</td><td><b>v${esc(v.current)}</b></td></tr>
+    <tr><td>เวอร์ชันล่าสุด</td><td>${v.online ? `<b>v${esc(v.latest)}</b> ${v.updateAvailable ? pill('s-pending', 'มีอัปเดตใหม่') : pill('s-done', 'ล่าสุดแล้ว')}` : `<span class="muted">เช็กไม่ได้ (${esc(v.error)})</span>`}</td></tr>
+    <tr><td>โปรแกรม agent มือถือ</td><td>v${esc(v.agent)} <span class="small muted">— agent ทุกกลุ่มอัปเดตตามเว็บให้อัตโนมัติ</span></td></tr>
+    <tr><td>อัปเดตอัตโนมัติ</td><td>${v.autoUpdate ? 'เปิด (อัปเดตเองเมื่อมีอินเทอร์เน็ตและไม่มีงานค้าง)' : 'ปิด (ตั้ง AUTO_UPDATE=1 เพื่อเปิด)'}</td></tr></table>
+    ${v.notes ? `<h2 style="margin-top:16px">มีอะไรใหม่</h2><pre>${esc(v.notes)}</pre>` : ''}
+    <div class="row" style="margin-top:14px">
+      ${v.updateAvailable && isAdmin ? `<button class="primary" id="doUpd" ${v.canSelfUpdate ? '' : 'disabled'}>อัปเดตเป็น v${esc(v.latest)} เดี๋ยวนี้</button>` : ''}
+      ${v.updateAvailable && !isAdmin ? '<span class="muted">ผู้ดูแลระบบจะอัปเดตให้เร็วๆ นี้</span>' : ''}
+      <button onclick="closeModal()">ปิด</button></div><p id="updMsg" class="small"></p>`;
+  $('#doUpd') && ($('#doUpd').onclick = async () => {
+    $('#doUpd').disabled = true; $('#updMsg').textContent = 'กำลังอัปเดต... (ดาวน์โหลดเวอร์ชันใหม่ ติดตั้ง แล้วรีสตาร์ต)';
+    try {
+      const r = await api('/api/admin/update', { method: 'POST' });
+      $('#updMsg').textContent = r.message;
+      setTimeout(function wait() { fetch('/api/version').then(x => x.ok ? location.reload() : setTimeout(wait, 2000)).catch(() => setTimeout(wait, 2000)); }, 4000);
+    } catch (e) { $('#updMsg').textContent = e.message; $('#doUpd').disabled = false; }
+  });
+};
 window.onhashchange = route;
 function route() {
   clearInterval(timer);
-  const page = (location.hash.slice(1).split('?')[0]) || 'dashboard';
+  let page = (location.hash.slice(1).split('?')[0]) || 'dashboard';
+  // ยังไม่จ่าย = เข้าได้แค่หน้าชำระเงิน (แอดมินเข้าได้ทุกหน้า)
+  if (ME && !ME.subscription && ME.user.role !== 'admin' && !['billing', 'platforms'].includes(page)) page = 'billing';
   document.querySelectorAll('aside nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#${page}`));
   (PAGES[page] || PAGES.dashboard)().catch(e => { $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });
 }
@@ -111,7 +161,7 @@ const PAGES = {};
 
 PAGES.dashboard = async () => {
   const draw = async () => {
-    const [stats, jobs, groups, me] = await Promise.all([api('/api/channels/stats'), api('/api/jobs'), api('/api/groups'), api('/api/me')]);
+    const [stats, jobs, groups, me, cs] = await Promise.all([api('/api/channels/stats'), api('/api/jobs'), api('/api/groups'), api('/api/me'), api('/api/channels/connection')]);
     const active = jobs.filter(j => ['running', 'scheduled'].includes(j.status));
     const total = stats.byPlatform.reduce((a, b) => a + b.c, 0);
     const devOn = groups.reduce((a, g) => a + g.devices_online, 0), devAll = groups.reduce((a, g) => a + g.devices, 0);
@@ -119,10 +169,11 @@ PAGES.dashboard = async () => {
       <div class="grid g4">
         <div class="card"><div class="stat-l">ช่องทั้งหมด</div><div class="stat">${fmt(total)}</div><div class="small">${stats.byPlatform.map(b => `${plat(b.platform)} ${fmt(b.c)}`).join(' ')}</div></div>
         <div class="card"><div class="stat-l">มือถือออนไลน์</div><div class="stat">${devOn}/${devAll}</div><div class="small muted">${groups.length} กลุ่มเน็ต</div></div>
-        <div class="card"><div class="stat-l">งานที่กำลังทำ</div><div class="stat">${active.length}</div></div>
+        <div class="card"><div class="stat-l">ช่องที่เชื่อมต่อได้</div><div class="stat">${fmt(cs.ok)}<span class="small muted"> / ${fmt(cs.total)}</span></div>
+          ${cs.bad ? `<a href="#channels?conn=bad" class="small err">🔴 เชื่อมต่อไม่ได้ ${fmt(cs.bad)} ช่อง — ดูรายการ</a>` : '<span class="small">🟢 ทุกช่องพร้อมโพสต์</span>'}</div>
         <div class="card"><div class="stat-l">โพสต์เดือนนี้</div><div class="stat">${fmt(me.usage.posts)}</div><div class="small muted">โควตา ${fmt(me.plan?.postsPerMonth)}</div></div>
       </div>
-      <div class="card"><div class="row"><h2>งานที่กำลังทำ</h2><span class="spacer"></span><a href="#jobs"><button class="primary small">+ สร้างงานโพสต์</button></a></div>
+      <div class="card"><div class="row"><h2>งานที่กำลังทำ (${active.length})</h2><span class="spacer"></span><a href="#jobs"><button class="primary small">+ สร้างงานโพสต์</button></a></div>
         ${active.length ? active.map(jobCard).join('') : '<p class="muted">ยังไม่มีงานที่กำลังทำ</p>'}</div>`);
     bindJobs();
   };
@@ -154,7 +205,7 @@ PAGES.jobs = async () => {
     const body = { video_id: Number(f.get('video_id')), name: f.get('name'), platforms: f.getAll('platforms'), grps: f.getAll('grps'),
       scheduled_at: new Date(f.get('scheduled_at')).toISOString(), spread_minutes: Number(f.get('spread_minutes')), group_mode: f.get('group_mode'), variants: Number(f.get('variants')) };
     e.target.querySelector('button.primary').disabled = true;
-    try { const j = await api('/api/jobs', { method: 'POST', body }); openJob(j.id); drawList(); }
+    try { const j = await api('/api/jobs', { method: 'POST', body }); if (j.skipped) toast(`สร้างงาน ${fmt(j.items)} ช่อง (ข้าม ${fmt(j.skipped)} ช่องที่เชื่อมต่อไม่ได้ — ดูที่หน้า "ช่องทั้งหมด")`); openJob(j.id); drawList(); }
     catch (x) { toast(x.message); } finally { e.target.querySelector('button.primary').disabled = false; }
   };
   $('#prevCap').onclick = async () => {
@@ -172,9 +223,12 @@ PAGES.jobs = async () => {
 };
 
 PAGES.channels = async () => {
-  let page = 1; const f = { platform: '', grp: '', q: '' };
+  let page = 1; const f = { platform: '', grp: '', q: '', conn: new URLSearchParams(location.hash.split('?')[1]).get('conn') || '' };
   const stats = await api('/api/channels/stats');
-  view(`<h1>ช่องทั้งหมด</h1><p class="sub">เพิ่มได้ไม่จำกัดจำนวนต่อบัญชี นำเข้าทีละเป็นพันช่องด้วยไฟล์ CSV</p>
+  view(`<h1>ช่องทั้งหมด</h1><p class="sub">เพิ่มได้ไม่จำกัดจำนวนต่อบัญชี นำเข้าทีละเป็นพันช่องด้วยไฟล์ CSV · ทุกช่องต้อง "เชื่อมต่อได้" ถึงจะโพสต์ได้ ช่องที่เชื่อมต่อไม่ได้ระบบจะข้ามให้</p>
+    <div class="card"><div class="row"><h2 style="margin:0">การเชื่อมต่อ</h2><span class="spacer"></span><button id="chkAll">🔄 ตรวจการเชื่อมต่อ (ตามตัวกรอง)</button></div>
+      <div class="chips" id="connChips" style="margin-top:10px"></div>
+      <p class="small muted" style="margin:10px 0 0">YouTube/Facebook/IG = ลองเรียก API ด้วยโทเคนของช่อง · TikTok = มือถือต้องออนไลน์ และ agent เปิดแอปเช็กว่าล็อกอินบัญชีนั้นอยู่จริง · ระบบตรวจซ้ำให้เองทุก 6 ชั่วโมง</p></div>
     <div class="card"><div class="row">
       <select id="fPlat" style="width:160px"><option value="">ทุกแพลตฟอร์ม</option>${Object.entries(PL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <select id="fGrp" style="width:200px"><option value="">ทุกกลุ่มช่อง</option>${stats.byGroup.map(g => `<option>${esc(g.grp || '')}</option>`).join('')}</select>
@@ -182,15 +236,37 @@ PAGES.channels = async () => {
       <span class="spacer"></span><button id="addCh">+ เพิ่มช่อง</button><button id="impCh" class="primary">นำเข้า CSV</button></div>
       <div id="chTable" style="margin-top:12px"></div></div>`);
   const draw = async () => {
-    const d = await api(`/api/channels?page=${page}&limit=50&platform=${f.platform}&grp=${encodeURIComponent(f.grp)}&q=${encodeURIComponent(f.q)}`);
+    const [d, cs] = await Promise.all([api(`/api/channels?page=${page}&limit=50&platform=${f.platform}&grp=${encodeURIComponent(f.grp)}&q=${encodeURIComponent(f.q)}&conn=${f.conn}`), api('/api/channels/connection')]);
+    const chip = (k, label, n) => `<button class="small ${f.conn === k ? 'on' : ''}" data-conn="${k}">${label} ${fmt(n)}</button>`;
+    $('#connChips').innerHTML = chip('', 'ทั้งหมด', cs.total) + chip('ok', '🟢 เชื่อมต่อได้', cs.byStatus.ok || 0) + (cs.bad ? chip('bad', '🔴 เชื่อมต่อไม่ได้ทั้งหมด', cs.bad) : '')
+      + Object.entries(cs.byStatus).filter(([k]) => k !== 'ok').map(([k, n]) => chip(k, CONN_TH[k] || k, n)).join('');
+    document.querySelectorAll('[data-conn]').forEach(b => b.onclick = () => { f.conn = b.dataset.conn; page = 1; draw(); });
     const pages = Math.max(1, Math.ceil(d.total / d.limit));
-    $('#chTable').innerHTML = `<table><tr><th>ช่อง</th><th>แพลตฟอร์ม</th><th>วิธีโพสต์</th><th>กลุ่มช่อง</th><th>มือถือ / กลุ่มเน็ต</th><th>ตะกร้า/แอฟ</th><th>เชื่อมต่อ</th></tr>
+    $('#chTable').innerHTML = `<table><tr><th>ช่อง</th><th>แพลตฟอร์ม</th><th>วิธีโพสต์</th><th>กลุ่มช่อง</th><th>มือถือ / กลุ่มเน็ต</th><th>ตะกร้า/แอฟ</th><th>การเชื่อมต่อ</th><th></th></tr>
       ${d.rows.map(c => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.handle)}</div></td><td>${plat(c.platform)}</td>
       <td>${c.method === 'api' ? 'API ทางการ' : '📱 มือถือ Android'}</td><td>${esc(c.grp)}</td>
       <td>${c.device_name ? `${esc(c.device_name)}<div class="small muted">${esc(c.group_name)} · ${esc(c.network_label)}</div>` : c.method === 'device' ? '<span class="err small">ยังไม่ผูกมือถือ</span>' : '-'}</td>
-      <td>${c.affiliate_enabled ? '✅' : '-'}</td><td>${c.method === 'device' ? '-' : c.connected ? '✅' : '<span class="small muted">โหมดจำลอง</span>'}</td></tr>`).join('')}</table>
+      <td>${c.affiliate_enabled ? '✅' : '-'}</td><td>${connPill(c.conn, c.conn_error)}${c.conn_error ? `<div class="small muted">${esc(c.conn_error)}</div>` : ''}<div class="small muted">${c.conn_checked_at ? `ตรวจล่าสุด ${fmtTime(c.conn_checked_at)}` : ''}</div></td>
+      <td><div class="row">${c.method === 'api' ? `<button class="small" data-connect="${c.id}" data-plat="${c.platform}">${c.connected ? 'เชื่อมใหม่' : 'เชื่อมบัญชี'}</button>` : ''}<button class="small" data-chk="${c.id}">ตรวจ</button></div></td></tr>`).join('')}</table>
       <div class="pager"><span class="muted small">ทั้งหมด ${fmt(d.total)} ช่อง · หน้า ${page}/${pages}</span><button class="small" id="pp" ${page <= 1 ? 'disabled' : ''}>ก่อนหน้า</button><button class="small" id="pn" ${page >= pages ? 'disabled' : ''}>ถัดไป</button></div>`;
     $('#pp').onclick = () => { page--; draw(); }; $('#pn').onclick = () => { page++; draw(); };
+    document.querySelectorAll('[data-chk]').forEach(b => b.onclick = async () => { b.disabled = true; await api('/api/channels/check', { method: 'POST', body: { ids: [Number(b.dataset.chk)] } }); setTimeout(draw, 1500); });
+    document.querySelectorAll('[data-connect]').forEach(b => b.onclick = () => connectModal(Number(b.dataset.connect), b.dataset.plat));
+  };
+  const connectModal = (id, platform) => {
+    const how = { youtube: 'ล็อกอิน Google ของช่อง แล้วอนุญาตสิทธิ์อัปโหลด YouTube (ปุ่ม "เชื่อมกับ Google" จะมาในเวอร์ชันถัดไป ตอนนี้วาง access token ได้ก่อน)',
+      facebook: 'ใช้ Page access token ของเพจ (จาก Meta App) และใส่ Page ID', instagram: 'บัญชี IG ต้องเป็นแบบมืออาชีพที่ผูกกับเพจ ใช้ token ของเพจ และใส่ IG User ID' }[platform];
+    modal(`<h2>เชื่อมบัญชี ${PL[platform]}</h2><p class="small muted">${how}</p><form id="cnForm">
+      <label>Access token<input name="access_token" required></label>${platform === 'youtube' ? '' : '<label>Page ID / IG User ID<input name="external_id"></label>'}
+      <button class="primary">เชื่อมต่อและตรวจทันที</button> <button type="button" onclick="closeModal()">ปิด</button></form><p id="cnRes"></p>`);
+    $('#cnForm').onsubmit = async e => { e.preventDefault(); const r = await api(`/api/channels/${id}/connect`, { method: 'POST', body: formData(e.target) });
+      $('#cnRes').innerHTML = `ผลตรวจ: ${connPill(r.conn, r.conn_error)} ${esc(r.conn_error || '')}`; draw(); };
+  };
+  $('#chkAll').onclick = async () => {
+    const ids = f.platform || f.grp || f.q || f.conn ? (await api(`/api/channels?limit=500&platform=${f.platform}&grp=${encodeURIComponent(f.grp)}&q=${encodeURIComponent(f.q)}&conn=${f.conn}`)).rows.map(r => r.id) : undefined;
+    const r = await api('/api/channels/check', { method: 'POST', body: { ids } });
+    toast(`เริ่มตรวจแล้ว: ช่อง API ${fmt(r.api)} ช่อง, ช่อง TikTok ${fmt(r.device)} ช่อง (มือถือจะเช็กให้ทีละช่อง)`);
+    let n = 0; const t = setInterval(() => { draw(); if (++n > 10) clearInterval(t); }, 2000);
   };
   $('#fPlat').onchange = e => { f.platform = e.target.value; page = 1; draw(); };
   $('#fGrp').onchange = e => { f.grp = e.target.value; page = 1; draw(); };
@@ -229,7 +305,9 @@ PAGES.devices = async () => {
         const ds = devs.filter(d => d.group_id === g.id);
         return `<div class="group-card"><div class="row"><h2 style="margin:0">${esc(g.name)}</h2><span class="muted">📡 ${esc(g.network_label || '-')}</span>
           ${stat(g.agent_status)}<span class="small muted">IP ออกเน็ต: ${esc(g.public_ip || '-')}</span><span class="spacer"></span>
-          <span class="small">ออนไลน์ ${g.devices_online}/${g.devices} เครื่อง</span><button class="small" data-setup="${g.id}">วิธีต่อ agent</button></div>
+          <span class="small">ออนไลน์ ${g.devices_online}/${g.devices} เครื่อง</span>
+          ${g.agent_version ? `<span class="small">agent v${esc(g.agent_version)} ${VER && VER.agent !== g.agent_version ? `<button class="small" data-updagent="${g.id}">อัปเดต agent</button>` : '✅'}</span>` : ''}
+          <button class="small" data-setup="${g.id}">วิธีต่อ agent</button></div>
           ${g.ip_shared ? '<div class="warnbox">⚠️ กลุ่มนี้ออกเน็ตด้วย IP เดียวกับอีกกลุ่ม แปลว่ายังไม่ได้แยกเน็ตจริง เสี่ยงโดนแพลตฟอร์มมองว่าเป็นฟาร์ม</div>' : ''}
           <div class="phones" style="margin-top:12px">${ds.map(d => `<div class="phone ${d.status}" data-dev="${d.id}">
             ${d.has_screen ? `<img data-scr="${d.id}">` : ''}
@@ -238,6 +316,7 @@ PAGES.devices = async () => {
             <div class="bot">${stat(d.status)}<div class="muted">${d.channels} ช่อง</div></div></div>`).join('') || '<p class="muted">ยังไม่มีมือถือ — เสียบมือถือที่คอม agent แล้วจะขึ้นมาเอง</p>'}</div></div>`;
       }).join('') || '<div class="card muted">ยังไม่มีกลุ่มเน็ต</div>'}`);
     document.querySelectorAll('[data-scr]').forEach(async img => { const s = await api(`/api/devices/${img.dataset.scr}/screen`); if (s.screenshot) img.src = s.screenshot; });
+    document.querySelectorAll('[data-updagent]').forEach(b => b.onclick = async () => { await api(`/api/groups/${b.dataset.updagent}/update-agent`, { method: 'POST' }); toast('สั่งอัปเดตแล้ว agent จะอัปเดตตัวเองเมื่อมือถือทำงานเสร็จ'); });
     document.querySelectorAll('[data-setup]').forEach(b => b.onclick = () => setup(groups.find(g => g.id == b.dataset.setup)));
     $('#addG').onclick = () => {
       modal(`<h2>เพิ่มกลุ่มเน็ต</h2><form id="gForm"><label>ชื่อกลุ่ม<input name="name" placeholder="กลุ่ม 4" required></label>
@@ -308,29 +387,93 @@ PAGES.platforms = async () => {
 };
 
 PAGES.billing = async () => {
-  const [plans, me] = await Promise.all([api('/api/plans'), api('/api/me')]);
-  view(`<h1>แพ็กเกจ & ชำระเงิน</h1><p class="sub">ทุกแพ็กเกจเพิ่มช่องได้ไม่จำกัด ต่างกันที่จำนวนมือถือ โควตาโพสต์ และความเร็ว (จำนวนช่องที่โพสต์พร้อมกัน)</p>
-    ${me.subscription ? `<div class="card">แพ็กเกจปัจจุบัน: <b>${esc(me.plan.name)}</b> ${stat(me.subscription.status)} ใช้ได้ถึง ${fmtTime(me.subscription.current_period_end)}
-      · ใช้ไป: ${fmt(me.usage.channels)} ช่อง · ${me.usage.devices}/${me.plan.devices} มือถือ · ${fmt(me.usage.posts)}/${fmt(me.plan.postsPerMonth)} โพสต์เดือนนี้</div>` : '<div class="warnbox">ยังไม่มีแพ็กเกจที่ใช้งานได้ กรุณาเลือกแพ็กเกจ</div>'}
-    <div class="grid g3">${Object.entries(plans).map(([k, p]) => `<div class="plan ${me.subscription?.plan === k ? 'cur' : ''}"><h2>${p.name}</h2>
+  const [plans, me, info, hist] = await Promise.all([api('/api/plans'), api('/api/me'), api('/api/payments/info'), api('/api/payments')]);
+  ME = me; drawBanner();
+  const PS = { pending: 'รอตรวจ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ' };
+  const PC = { pending: 's-pending', approved: 's-done', rejected: 's-failed' };
+  const st = { plan: me.subscription?.plan || 'pro', months: 1 };
+  view(`<h1>แพ็กเกจ & ชำระเงิน</h1><p class="sub">จ่ายรายเดือนก่อนใช้งาน · ทุกแพ็กเกจ<b>เพิ่มช่องได้ไม่จำกัด</b> ต่างกันที่จำนวนมือถือ โควตาโพสต์ และความเร็ว</p>
+    ${me.subscription ? `<div class="card">แพ็กเกจปัจจุบัน: <b>${esc(me.plan.name)}</b> ${stat(me.subscription.status)} ใช้ได้ถึง <b>${fmtTime(me.subscription.current_period_end)}</b>
+      · ใช้ไป ${fmt(me.usage.channels)} ช่อง · ${me.usage.devices}/${me.plan.devices} มือถือ · ${fmt(me.usage.posts)}/${fmt(me.plan.postsPerMonth)} โพสต์เดือนนี้</div>` : ''}
+    <div class="grid g3">${Object.entries(plans).map(([k, p]) => `<div class="plan" data-pick="${k}" style="cursor:pointer"><h2>${p.name}</h2>
       <div class="price">฿${fmt(p.priceTHB)}<span class="small muted"> /เดือน</span></div>
-      <ul><li><b>ช่องไม่จำกัด</b></li><li>มือถือ Android สูงสุด ${p.devices} เครื่อง</li><li>${fmt(p.postsPerMonth)} โพสต์/เดือน</li><li>โพสต์พร้อมกัน ${p.concurrency} ช่อง (API)</li><li>AI คิดแคปชันทุกแพลตฟอร์ม</li></ul>
-      <button class="primary" data-plan="${k}" style="width:100%">${me.subscription?.plan === k && me.subscription.status === 'active' ? 'ต่ออายุ 1 เดือน' : 'เลือกแพ็กเกจนี้'}</button></div>`).join('')}</div>`);
-  document.querySelectorAll('[data-plan]').forEach(b => b.onclick = async () => {
-    const r = await api('/api/billing/checkout', { method: 'POST', body: { plan: b.dataset.plan } });
-    if (r.url) location.href = r.url; else { toast('เปิดใช้งานแพ็กเกจแล้ว (โหมดทดสอบ ยังไม่ได้ต่อระบบจ่ายเงินจริง)'); boot(); }
-  });
+      <ul><li><b>ช่องไม่จำกัด</b></li><li>มือถือ Android สูงสุด ${p.devices} เครื่อง</li><li>${fmt(p.postsPerMonth)} โพสต์/เดือน</li><li>โพสต์พร้อมกัน ${p.concurrency} ช่อง (API)</li><li>AI คิดแคปชันทุกแพลตฟอร์ม</li></ul></div>`).join('')}</div>
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card"><h2>1. โอนเงิน</h2>
+        <label>แพ็กเกจ<select id="pPlan">${Object.entries(plans).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('')}</select></label>
+        <label>จำนวนเดือน<select id="pMonths">${Object.keys(info.discounts).map(m => `<option value="${m}">${m} เดือน${info.discounts[m] ? ` (ลด ${info.discounts[m] * 100}%)` : ''}</option>`).join('')}</select></label>
+        <div class="bankbox"><div class="small" style="opacity:.7">ยอดที่ต้องโอน</div><div class="no" id="pAmt"></div>
+          <div style="margin-top:10px">${esc(info.bankName)}<br>ชื่อบัญชี ${esc(info.accountName)}<br>เลขบัญชี <b>${esc(info.accountNo)}</b>${info.promptpay ? `<br>พร้อมเพย์ <b>${esc(info.promptpay)}</b>` : ''}</div></div></div>
+      <div class="card"><h2>2. แนบสลิปแจ้งชำระ</h2>
+        ${me.pendingPayment ? `<div class="banner info">มีสลิปรอแอดมินตรวจอยู่ (฿${fmt(me.pendingPayment.amount)}) รอผลก่อนแจ้งรายการใหม่ได้</div>` : ''}
+        <form id="payForm"><label>รูปสลิป (PNG/JPG/PDF)<input type="file" id="slip" accept="image/*,application/pdf" required></label>
+        <img id="slipPrev" class="slip hidden">
+        <label>วันเวลาที่โอน<input type="datetime-local" name="transfer_at" required></label>
+        <label>หมายเหตุ (ไม่บังคับ)<input name="note" placeholder="เช่น โอนจากบัญชีบริษัท"></label>
+        <button class="primary" ${me.pendingPayment ? 'disabled' : ''}>ส่งสลิปให้แอดมินตรวจ</button>
+        <p class="small muted">สลิปจะถูกเก็บใน Google Drive และบันทึกลง Google Sheet ของผู้ดูแล เมื่อแอดมินตรวจยอดเงินเข้าแล้วกดอนุมัติ แพ็กเกจจะต่ออายุให้ทันที</p></form></div></div>
+    <div class="card"><h2>ประวัติการชำระเงิน</h2><table><tr><th>#</th><th>วันที่แจ้ง</th><th>แพ็กเกจ</th><th>ยอด</th><th>สถานะ</th><th></th></tr>
+      ${hist.map(h => `<tr><td>${h.id}</td><td>${fmtTime(h.created_at + (h.created_at.includes('T') ? '' : 'Z'))}</td><td>${esc(plans[h.plan]?.name)} × ${h.months} เดือน</td><td>฿${fmt(h.amount)}</td>
+        <td>${pill(PC[h.status], PS[h.status])} ${h.reject_reason ? `<span class="small err">${esc(h.reject_reason)}</span>` : ''}</td><td><a href="/api/payments/${h.id}/slip" target="_blank" class="small">สลิป</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มี</td></tr>'}</table></div>`);
+  const upd = () => { st.plan = $('#pPlan').value; st.months = $('#pMonths').value; $('#pAmt').textContent = `฿${fmt(info.prices[st.plan][st.months])}`;
+    document.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('cur', x.dataset.pick === st.plan)); };
+  $('#pPlan').value = st.plan; upd();
+  $('#pPlan').onchange = upd; $('#pMonths').onchange = upd;
+  document.querySelectorAll('[data-pick]').forEach(x => x.onclick = () => { $('#pPlan').value = x.dataset.pick; upd(); });
+  let slipData = null;
+  $('#slip').onchange = e => { const file = e.target.files[0]; if (!file) return; const r = new FileReader();
+    r.onload = () => { slipData = r.result; if (file.type.startsWith('image/')) { $('#slipPrev').src = slipData; $('#slipPrev').classList.remove('hidden'); } }; r.readAsDataURL(file); };
+  $('#payForm').onsubmit = async e => {
+    e.preventDefault(); const f = formData(e.target); const btn = e.target.querySelector('button'); btn.disabled = true;
+    try {
+      await api('/api/payments', { method: 'POST', body: { plan: st.plan, months: Number(st.months), slip: slipData, note: f.note, transfer_at: new Date(f.transfer_at).toISOString() } });
+      toast('ส่งสลิปแล้ว รอแอดมินตรวจสอบ'); ME = await api('/api/me'); drawBanner(); PAGES.billing();
+    } catch (x) { toast(x.message); btn.disabled = false; }
+  };
 };
 
 PAGES.admin = async () => {
-  const [users, plans] = await Promise.all([api('/api/admin/users'), api('/api/plans')]);
-  view(`<h1>แอดมิน</h1><p class="sub">ลูกค้าทั้งหมดและแพ็กเกจของแต่ละคน</p><div class="card"><table>
-    <tr><th>ผู้ใช้</th><th>แพ็กเกจ</th><th>ช่อง</th><th>มือถือ</th><th>เปิดแพ็กเกจให้ (เช่นโอนเงินมา)</th></tr>
-    ${users.map(u => `<tr><td><b>${esc(u.username)}</b><div class="small muted">${esc(u.email)}</div></td><td>${esc(u.sub || '-')}</td><td>${fmt(u.channels)}</td><td>${u.devices}</td>
-      <td><select data-u="${u.id}" style="width:auto">${Object.keys(plans).map(k => `<option>${k}</option>`).join('')}</select> <button class="small" data-grant="${u.id}">+1 เดือน</button></td></tr>`).join('')}</table></div>`);
-  document.querySelectorAll('[data-grant]').forEach(b => b.onclick = async () => {
-    await api('/api/admin/grant', { method: 'POST', body: { user_id: b.dataset.grant, plan: $(`[data-u="${b.dataset.grant}"]`).value } }); PAGES.admin();
-  });
+  if (ME.user.role !== 'admin') return view('<div class="card">เฉพาะแอดมิน</div>');
+  let filter = 'pending';
+  const draw = async () => {
+    const [sum, pays, users, plans] = await Promise.all([api('/api/admin/summary'), api(`/api/admin/payments${filter ? `?status=${filter}` : ''}`), api('/api/admin/users'), api('/api/plans')]);
+    const PS = { pending: 'รอตรวจ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ' };
+    const PC = { pending: 's-pending', approved: 's-done', rejected: 's-failed' };
+    view(`<h1>หลังบ้าน (แอดมิน)</h1><p class="sub">ตรวจสลิป อนุมัติการต่ออายุ และดูลูกค้าทั้งหมด ${sum.googleSheet ? '· 🟢 ซิงก์กับ Google Sheet อยู่ (แก้สถานะในชีตเป็น "อนุมัติ" ก็ได้)' : '· ⚪ ยังไม่ได้ต่อ Google Sheet (ดู README) ตอนนี้เก็บสลิปไว้ในเซิร์ฟเวอร์'}</p>
+      <div class="grid g4">
+        <div class="card"><div class="stat-l">สลิปรอตรวจ</div><div class="stat" style="color:${sum.pending ? 'var(--acc)' : 'inherit'}">${sum.pending}</div></div>
+        <div class="card"><div class="stat-l">รายรับเดือนนี้ (อนุมัติแล้ว)</div><div class="stat">฿${fmt(sum.revenueMonth)}</div></div>
+        <div class="card"><div class="stat-l">ลูกค้าที่ใช้งานอยู่</div><div class="stat">${sum.activeCustomers}<span class="small muted"> / ${sum.customers}</span></div></div>
+        <div class="card"><div class="stat-l">จะหมดอายุใน 7 วัน</div><div class="stat">${sum.expiringSoon}</div></div></div>
+      <div class="card"><div class="row"><h2 style="margin:0">การแจ้งชำระเงิน</h2><span class="spacer"></span>
+        <div class="chips">${[['pending', 'รอตรวจ'], ['approved', 'อนุมัติแล้ว'], ['rejected', 'ไม่อนุมัติ'], ['', 'ทั้งหมด']].map(([k, l]) => `<button class="small ${filter === k ? 'on' : ''}" data-pf="${k}">${l}</button>`).join('')}</div></div>
+        <div class="paylist" style="margin-top:12px">${pays.map(p => `<div class="pay">
+          <img src="/api/payments/${p.id}/slip" data-zoom="${p.id}" onerror="this.replaceWith(Object.assign(document.createElement('a'),{href:this.src,target:'_blank',textContent:'เปิดสลิป'}))">
+          <div><div class="row"><b>#${p.id} · ${esc(p.username)}</b> <span class="small muted">${esc(p.email)}</span> ${pill(PC[p.status], PS[p.status])}</div>
+            <div style="font-size:22px;font-weight:700;margin:6px 0">฿${fmt(p.amount)}</div>
+            <div class="small">แพ็กเกจ <b>${esc(plans[p.plan]?.name)}</b> × ${p.months} เดือน · โอนเมื่อ ${fmtTime(p.transfer_at)} · แจ้งเมื่อ ${fmtTime(p.created_at + 'Z')}</div>
+            <div class="small muted">แพ็กเกจปัจจุบันของลูกค้าหมด ${esc(p.sub_end || '-')} ${p.note ? `· หมายเหตุ: ${esc(p.note)}` : ''}</div>
+            ${p.slip_url ? `<a class="small" href="${esc(p.slip_url)}" target="_blank">ดูสลิปใน Google Drive</a>` : ''}
+            ${p.status !== 'pending' ? `<div class="small muted">ตรวจโดย ${esc(p.reviewed_by)} ${fmtTime(p.reviewed_at)} ${p.reject_reason ? `· เหตุผล: ${esc(p.reject_reason)}` : ''}</div>` : ''}</div>
+          <div>${p.status === 'pending' ? `<button class="primary" data-ok="${p.id}">✅ อนุมัติ</button><br><br><button data-no="${p.id}">ไม่อนุมัติ</button>` : ''}</div></div>`).join('') || '<p class="muted">ไม่มีรายการ</p>'}</div></div>
+      <div class="card"><h2>ลูกค้าทั้งหมด</h2><table>
+        <tr><th>ผู้ใช้</th><th>แพ็กเกจ</th><th>ใช้ได้ถึง</th><th>ช่อง</th><th>มือถือ</th><th>ต่ออายุให้เอง</th></tr>
+        ${users.map(u => { const live = u.sub_end && new Date(u.sub_end) > new Date(); return `<tr><td><b>${esc(u.username)}</b><div class="small muted">${esc(u.email)}</div></td>
+          <td>${esc(plans[u.plan]?.name || '-')}</td><td>${u.sub_end ? `${pill(live ? 's-done' : 's-failed', live ? 'ใช้งานอยู่' : 'หมดอายุ')} ${fmtTime(u.sub_end)}` : '-'}</td><td>${fmt(u.channels)}</td><td>${u.devices}</td>
+          <td><select data-u="${u.id}" style="width:auto">${Object.keys(plans).map(k => `<option value="${k}" ${u.plan === k ? 'selected' : ''}>${plans[k].name}</option>`).join('')}</select>
+          <select data-m="${u.id}" style="width:auto"><option>1</option><option>3</option><option>6</option><option>12</option></select> <button class="small" data-grant="${u.id}">+ เดือน</button></td></tr>`; }).join('')}</table></div>`);
+    document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { filter = b.dataset.pf; draw(); });
+    document.querySelectorAll('[data-zoom]').forEach(i => i.onclick = () => modal(`<img class="slip" src="${i.src}" style="max-height:80vh"><br><button onclick="closeModal()">ปิด</button>`));
+    document.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
+      if (!confirm('ตรวจแล้วว่ายอดเงินเข้าบัญชีจริง และอนุมัติให้ใช้งานต่อ?')) return;
+      try { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); draw(); } catch (e) { toast(e.message); } });
+    document.querySelectorAll('[data-no]').forEach(b => b.onclick = async () => {
+      const reason = prompt('เหตุผลที่ไม่อนุมัติ (ลูกค้าจะเห็น)', 'ไม่พบยอดเงินเข้าบัญชี'); if (reason === null) return;
+      await api(`/api/admin/payments/${b.dataset.no}/reject`, { method: 'POST', body: { reason } }); draw(); });
+    document.querySelectorAll('[data-grant]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.grant; await api('/api/admin/grant', { method: 'POST', body: { user_id: id, plan: $(`[data-u="${id}"]`).value, months: Number($(`[data-m="${id}"]`).value) } }); draw(); });
+  };
+  await draw();
 };
 
 boot().catch(showAuth);
