@@ -3,15 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FarmHub — ฟาร์มช่องอัตโนมัติ</title>
+<title>FarmHub by TESR — ฟาร์มช่องอัตโนมัติ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="brand/favicon.png">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
+<meta name="theme-color" content="#0B0B0D">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div id="auth" class="auth hidden">
   <div class="auth-card">
-    <div class="brand big">Farm<span>Hub</span></div>
+    <video class="auth-logo" src="brand/tesr-logo-spin.webm" poster="brand/tesr-logo.png" autoplay loop muted playsinline></video>
+    <div class="brand big"><div>Farm<span>Hub</span></div></div>
+    <p style="text-align:center;margin:2px 0 0;letter-spacing:1px;font-size:11px;color:#8B0000;font-weight:600;font-family:'Chakra Petch',sans-serif">BY TESR · THAI EMBEDDED SYSTEM AND ROBOTICS</p>
     <p class="muted">ระบบฟาร์มช่อง TikTok · YouTube · Facebook · Instagram</p>
     <div class="tabs"><button data-auth="login" class="active">เข้าสู่ระบบ</button><button data-auth="signup">สมัครสมาชิก</button></div>
     <form id="loginForm">
@@ -32,7 +37,7 @@
 
 <div id="app" class="layout hidden">
   <aside>
-    <div class="brand">Farm<span>Hub</span> <button id="verBtn" class="ver" title="เวอร์ชันโปรแกรม">v-</button></div>
+    <div class="brand"><img class="logo" src="brand/tesr-logo.png" alt="TESR"><div>Farm<span>Hub</span><span class="by">BY TESR</span></div> <button id="verBtn" class="ver" title="เวอร์ชันโปรแกรม">v-</button></div>
     <nav>
       <a href="#dashboard">ภาพรวม</a>
       <a href="#tools">เครื่องมือ (สั่งงาน)</a>
@@ -53,6 +58,7 @@
       <div id="mePlan" class="muted small"></div>
       <button id="logout" class="ghost small">ออกจากระบบ</button>
     </div>
+    <div class="tesr-foot">Made by <b>TESR</b><br><a href="https://tesrshop.com" target="_blank" rel="noopener">tesrshop.com</a> · <a href="https://tesracademy.com" target="_blank" rel="noopener">tesracademy.com</a></div>
   </aside>
   <main><div id="banner"></div><div id="view"></div></main>
 </div>

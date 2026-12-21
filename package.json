@@ -1,6 +1,6 @@
 {
   "name": "farm-channel-app",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "เว็บแอปฟาร์มช่อง TikTok / YouTube / Facebook / Instagram แบบ subscription",
   "main": "src/server.js",

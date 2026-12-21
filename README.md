@@ -32,6 +32,7 @@ npm run demo          # เปิด http://localhost:3000
 - **ตั้งค่า AI** (`#ai`) — ลูกค้าเลือกค่าย AI + ใส่ API key เอง (Claude / ChatGPT / Gemini / DeepSeek / OpenAI-compatible)
 - **คู่มือบนเว็บ** (`#manual`) — ทีละขั้น + เล่นสาธิตบนหน้าจริง + วิดีโอ (`public/manual/*.mp4`, อัดใหม่ด้วย `scripts/record-manual.js`)
 - แผนภาพระบบ: [docs/system-diagram.svg](docs/system-diagram.svg)
+- v0.4.1: ใส่ CI + โลโก้ TESR ทั้งแอป (ไฟล์โลโก้ใน `public/brand/`)
 
 ![System Diagram](docs/system-diagram.png)
 
