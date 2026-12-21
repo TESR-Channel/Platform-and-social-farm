@@ -12,8 +12,9 @@ PAGES.settings = async () => {
     let state, cls;
     if (D?.checking || busy === 'check') { state = '⏳ กำลังเช็กเวอร์ชันล่าสุด...'; cls = 'info'; }
     else if (v.updateAvailable) { state = `⬆️ มีเวอร์ชันใหม่ <b>v${esc(v.latest)}</b>`; cls = 'warn'; }
+    else if (v.preparing) { state = '⏳ มีเวอร์ชันใหม่ กำลังเตรียมไฟล์ติดตั้ง — ระบบจะเช็กให้อีกครั้งเองในไม่กี่นาที'; cls = 'info'; }
     else if (v.online) { state = '✅ ใช้เวอร์ชันล่าสุดอยู่แล้ว'; cls = 'ok'; }
-    else { state = `⚠️ เช็กเวอร์ชันไม่ได้ — ${esc(v.error || 'ไม่มีอินเทอร์เน็ต')}`; cls = 'bad'; }
+    else { state = `⚠️ ${esc(v.error || 'ไม่มีอินเทอร์เน็ต')}${v.detail ? ` <details class="small muted"><summary>รายละเอียดสำหรับทีมงาน</summary>${esc(v.detail)}</details>` : ''}`; cls = 'bad'; }
     const dl = D && v.updateAvailable && !D.manual && !D.downloaded;
     const pct = Math.round(D?.progress || 0);
     let btn = '';

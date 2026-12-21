@@ -1,6 +1,8 @@
 # สร้างตัวติดตั้ง FarmHub ทั้ง 3 ระบบ แล้วอัปขึ้นหน้า GitHub Releases
 # ออกเวอร์ชันใหม่: แก้ "version" ใน package.json + เพิ่มหัวข้อใน CHANGELOG.md -> commit -> push
 #   ระบบจะสร้าง tag vX.Y.Z + หน้า Release + ตัวติดตั้งให้เอง (เวอร์ชันที่มี Release แล้วจะข้าม)
+#   หน้า Release เป็น "ฉบับร่าง" (ลูกค้ามองไม่เห็น) จนกว่าตัวติดตั้งจะอัปครบ แล้วจึงเปิดให้ทุกคนเห็น
+#   -> แอปที่ลงไว้จะไม่เจอเวอร์ชันที่ไฟล์ยังไม่ครบ (เคยขึ้น error latest.yml 404)
 #   หรือ push tag v* เอง / กด Run workflow ในแท็บ Actions
 # แอปที่ลงไว้แล้วจะเห็นเวอร์ชันใหม่และอัปเดตเอง
 name: Build installers
@@ -13,7 +15,7 @@ on:
 permissions:
   contents: write
 jobs:
-  # สร้างหน้า Release รอไว้ก่อน (กันเครื่อง build 3 ตัวสร้างซ้อนกัน)
+  # สร้างหน้า Release แบบฉบับร่างรอไว้ก่อน (กันเครื่อง build 3 ตัวสร้างซ้อนกัน และกันลูกค้าเห็นก่อนไฟล์ครบ)
   prepare:
     runs-on: ubuntu-latest
     outputs:
@@ -34,10 +36,11 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Release ที่สร้างเองแบบไม่มีคำอธิบาย -> ใส่รายการเปลี่ยนแปลง + ข้อมูลติดต่อ TESR ให้
             [ -z "$(gh release view "$TAG" --json body --jq .body)" ] && gh release edit "$TAG" --notes-file notes.md || true
-            # มี Release ของเวอร์ชันนี้แล้ว: push ธรรมดาข้ามไป (ต้องเปลี่ยนเลขเวอร์ชันก่อน) ส่วน tag/กดเองให้ build ซ้ำ
-            [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_EVENT_NAME" = push ] && echo "skip=true" >> "$GITHUB_OUTPUT" || true
+            # มี Release ของเวอร์ชันนี้ที่เปิดแล้ว: push ธรรมดาข้ามไป (ต้องเปลี่ยนเลขเวอร์ชันก่อน) ส่วน tag/กดเอง/ฉบับร่างที่ค้าง ให้ build ซ้ำ
+            DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+            [ "$DRAFT" != true ] && [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_EVENT_NAME" = push ] && echo "skip=true" >> "$GITHUB_OUTPUT" || true
           else
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "FarmHub $TAG" --notes-file notes.md
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "FarmHub $TAG" --notes-file notes.md
           fi
   build:
     needs: prepare
@@ -65,3 +68,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          EP_GH_IGNORE_TIME: 'true'   # build ซ้ำทีหลังก็อัปไฟล์เพิ่มเข้า Release เดิมได้
+  # เปิด Release ให้ทุกคนเห็น เมื่อไฟล์อัปเดตของ Windows + Linux ครบแล้ว (Mac ถ้าเครื่อง build ของ GitHub ไม่ว่าง จะตามมาทีหลังได้)
+  publish:
+    needs: [prepare, build]
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release when installers are ready
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          echo "$ASSETS"
+          for f in latest.yml latest-linux.yml; do
+            echo "$ASSETS" | grep -qx "$f" || { echo "::error::ยังไม่มี $f — ไม่เปิด Release (กด Re-run failed jobs ได้)"; exit 1; }
+          done
+          echo "$ASSETS" | grep -qx latest-mac.yml || echo "::warning::ยังไม่มีไฟล์ Mac — เปิด Release ไปก่อน กด Re-run job Mac ทีหลังได้"
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --draft=false --latest
+          fi

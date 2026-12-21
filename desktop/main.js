@@ -29,13 +29,27 @@ function setupUpdater() {
   updater.autoInstallOnAppQuit = canAutoInstall();
   updater.logger = null;
   updater.on('update-available', i => {
-    UPD.latest = i.version; UPD.notes = typeof i.releaseNotes === 'string' ? i.releaseNotes.replace(/<[^>]+>/g, '').slice(0, 1500) : null; UPD.error = null; refreshTray();
+    UPD.latest = i.version; UPD.notes = typeof i.releaseNotes === 'string' ? i.releaseNotes.replace(/<[^>]+>/g, '').slice(0, 1500) : null; UPD.error = null; UPD.preparing = false; refreshTray();
     if (!canAutoInstall()) promptUpdate(i.version); // Mac / .deb: ถามว่าจะดาวน์โหลดตัวใหม่ไหม
   });
-  updater.on('update-not-available', i => { UPD.latest = i.version; UPD.error = null; });
+  updater.on('update-not-available', i => { UPD.latest = i.version; UPD.error = null; UPD.preparing = false; });
   updater.on('download-progress', p => { UPD.progress = p.percent; });
   updater.on('update-downloaded', i => { UPD.downloaded = true; UPD.progress = 100; UPD.latest = i.version; refreshTray(); promptUpdate(i.version); });
-  updater.on('error', e => { UPD.error = /No published versions/.test(String(e?.message)) ? 'ยังไม่มีเวอร์ชันบนหน้า Releases' : /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/.test(String(e?.message)) ? 'ไม่มีอินเทอร์เน็ต' : String(e?.message || e).slice(0, 200); });
+  updater.on('error', e => {
+    const m = String(e?.message || e);
+    UPD.detail = m.slice(0, 300);
+    if (/latest(-mac|-linux)?\.yml|HttpError: 404|status 404/i.test(m)) {
+      // เวอร์ชันใหม่เพิ่งขึ้นหน้า Releases แต่ไฟล์ติดตั้งยังอัปไม่ครบ -> ไม่ใช่ error รอแล้วเช็กใหม่เอง
+      UPD.error = null; UPD.preparing = true;
+      clearTimeout(UPD.retryT); UPD.retryT = setTimeout(check, 3 * 60000);
+      return;
+    }
+    UPD.preparing = false;
+    UPD.error = /No published versions/.test(m) ? 'ยังไม่มีเวอร์ชันบนหน้า Releases'
+      : /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|net::/.test(m) ? 'ไม่มีอินเทอร์เน็ต หรือเชื่อมต่อ GitHub ไม่ได้'
+      : /rate limit|403/i.test(m) ? 'GitHub ให้เช็กถี่เกินไป เดี๋ยวระบบเช็กใหม่เอง'
+      : 'เช็กไม่สำเร็จชั่วคราว เดี๋ยวระบบเช็กใหม่เอง';
+  });
   check();
   setInterval(check, 30 * 60000); // เช็กทุก 30 นาที + ทุกครั้งที่เปิดหน้าต่างขึ้นมา
 }

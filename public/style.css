@@ -191,7 +191,9 @@ img,video{max-width:100%}
 @media(max-width:380px){.g4{grid-template-columns:1fr}.tools,.providers{grid-template-columns:1fr}}
 /* ตั้งค่า & อัปเดต */
 button.big,a.btn.big{font-size:16px;padding:12px 22px}
-.upd-state{padding:10px 16px;border-radius:10px;font-weight:600}
+.upd-state{padding:10px 16px;border-radius:10px;font-weight:600;overflow-wrap:anywhere;max-width:100%}
+.upd-state details{font-weight:400;margin-top:4px}
+#sCheck,#sInstall{white-space:nowrap}
 .upd-state.ok{background:#e7f6ec;color:#1d6b3a}.upd-state.warn{background:#fff4d6;color:#7a5200}.upd-state.bad{background:#fde8e8;color:#8B0000}.upd-state.info{background:#e6f0fb;color:#1f4f86}
 .pbar{height:10px;border-radius:99px;background:#eee;overflow:hidden;margin-top:14px}.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--gold));transition:width .4s}
 pre.notes{white-space:pre-wrap;font-family:inherit;background:#faf8f3;padding:12px;border-radius:8px}
