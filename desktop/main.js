@@ -18,7 +18,8 @@ app.on('second-instance', () => showWindow());
 // ---------- อัปเดตเวอร์ชัน ----------
 // Windows (.exe) และ Linux (.AppImage): ดาวน์โหลดเองเบื้องหลัง แล้วกด "รีสตาร์ตและติดตั้ง"
 // macOS ที่ยังไม่ได้เซ็นแอป และ Linux .deb: แจ้งเตือน + ปุ่มดาวน์โหลดตัวติดตั้งใหม่
-const UPD = { latest: null, notes: null, error: null, downloaded: false, progress: null, checkedAt: 0 };
+const UPD = { latest: null, notes: null, error: null, downloaded: false, progress: null, checkedAt: 0, checking: false };
+const asked = new Set(); // ถามติดตั้งแต่ละเวอร์ชันครั้งเดียว
 let updater = null;
 const canAutoInstall = () => app.isPackaged && (process.platform === 'win32' || (process.platform === 'linux' && !!process.env.APPIMAGE));
 
@@ -27,24 +28,43 @@ function setupUpdater() {
   updater.autoDownload = canAutoInstall();
   updater.autoInstallOnAppQuit = canAutoInstall();
   updater.logger = null;
-  updater.on('update-available', i => { UPD.latest = i.version; UPD.notes = typeof i.releaseNotes === 'string' ? i.releaseNotes.replace(/<[^>]+>/g, '').slice(0, 1500) : null; UPD.error = null; refreshTray(); });
+  updater.on('update-available', i => {
+    UPD.latest = i.version; UPD.notes = typeof i.releaseNotes === 'string' ? i.releaseNotes.replace(/<[^>]+>/g, '').slice(0, 1500) : null; UPD.error = null; refreshTray();
+    if (!canAutoInstall()) promptUpdate(i.version); // Mac / .deb: ถามว่าจะดาวน์โหลดตัวใหม่ไหม
+  });
   updater.on('update-not-available', i => { UPD.latest = i.version; UPD.error = null; });
   updater.on('download-progress', p => { UPD.progress = p.percent; });
-  updater.on('update-downloaded', i => { UPD.downloaded = true; UPD.progress = 100; UPD.latest = i.version; refreshTray(); });
+  updater.on('update-downloaded', i => { UPD.downloaded = true; UPD.progress = 100; UPD.latest = i.version; refreshTray(); promptUpdate(i.version); });
   updater.on('error', e => { UPD.error = /No published versions/.test(String(e?.message)) ? 'ยังไม่มีเวอร์ชันบนหน้า Releases' : /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/.test(String(e?.message)) ? 'ไม่มีอินเทอร์เน็ต' : String(e?.message || e).slice(0, 200); });
   check();
-  setInterval(check, 4 * 3600000);
+  setInterval(check, 30 * 60000); // เช็กทุก 30 นาที + ทุกครั้งที่เปิดหน้าต่างขึ้นมา
 }
 async function check() {
+  if (UPD.checking) return;
   UPD.checkedAt = Date.now();
   if (!app.isPackaged || !updater) { UPD.error = 'โหมดนักพัฒนา (ยังไม่ได้ติดตั้งจากตัวติดตั้ง)'; return; }
-  try { await updater.checkForUpdates(); } catch (e) { updater.emit('error', e); }
+  UPD.checking = true;
+  try { await updater.checkForUpdates(); } catch (e) { updater.emit('error', e); } finally { UPD.checking = false; }
+}
+// เวอร์ชันใหม่พร้อม -> เด้งถามทันที (ไม่ต้องหาปุ่มเอง)
+async function promptUpdate(version) {
+  if (asked.has(version) || !win) return;
+  asked.add(version);
+  const auto = canAutoInstall();
+  const r = await dialog.showMessageBox(win, {
+    type: 'info', title: 'มีเวอร์ชันใหม่', buttons: [auto ? 'รีสตาร์ตและติดตั้งเลย' : 'ดาวน์โหลดเวอร์ชันใหม่', 'ภายหลัง'], defaultId: 0, cancelId: 1,
+    message: `FarmHub v${version} พร้อม${auto ? 'ติดตั้ง' : 'ให้ดาวน์โหลด'}แล้ว (ตอนนี้ v${app.getVersion()})`,
+    detail: auto ? 'ใช้เวลาไม่ถึง 1 นาที ข้อมูลและมือถือที่ต่อไว้ไม่หาย แอปจะเปิดขึ้นมาเองหลังติดตั้ง\nเลือก "ภายหลัง" ได้ ระบบจะติดตั้งให้ตอนปิดแอป หรือกดปุ่มอัปเดตในเมนูซ้ายเมื่อพร้อม'
+      : 'ดาวน์โหลดตัวติดตั้งใหม่แล้วติดตั้งทับได้เลย ข้อมูลไม่หาย',
+  });
+  if (r.response !== 0) return;
+  if (auto) global.FARM_DESKTOP.install().catch(() => {}); else shell.openExternal(RELEASES);
 }
 
 global.FARM_DESKTOP = {
   async status(force) {
-    if (force && Date.now() - UPD.checkedAt > 15000) await check();
-    return { ...UPD, canInstall: canAutoInstall() && UPD.downloaded, manual: !canAutoInstall(), downloadUrl: RELEASES };
+    if (force && Date.now() - UPD.checkedAt > 5000) await check();
+    return { ...UPD, appVersion: app.getVersion(), checkedAt: UPD.checkedAt ? new Date(UPD.checkedAt).toISOString() : null, canInstall: canAutoInstall() && UPD.downloaded, manual: !canAutoInstall(), downloadUrl: RELEASES };
   },
   async install() {
     if (!canAutoInstall()) throw new Error('ดาวน์โหลดตัวติดตั้งเวอร์ชันใหม่จากหน้า Releases แล้วติดตั้งทับได้เลย ข้อมูลไม่หาย');
@@ -95,6 +115,7 @@ async function ensureLinuxUsb() {
 // ---------- หน้าต่าง + ถาด ----------
 function showWindow() {
   if (!win) return createWindow();
+  if (Date.now() - UPD.checkedAt > 10 * 60000) check();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
 }

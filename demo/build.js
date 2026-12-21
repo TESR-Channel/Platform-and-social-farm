@@ -22,7 +22,7 @@ html = html.replace('<input name="username" required>', '<input name="username" 
 html = html.replace('<script src="/app.js"></script>', `<div class="demo-ribbon">เดโม · ข้อมูลจำลอง</div>
 <script>window.FARM_DATA = ${safe(JSON.stringify({ PLATFORMS, TOOLS, PLANS, VERSION, AI_PROVIDERS }))};</script>
 <script>\n${safe(read('demo/mock-api.js'))}\n</script>
-<script>\n${safe(read('public/app.js'))}\n</script>\n<script>\n${safe(read('public/station.js'))}\n</script>\n<script>\n${safe(read('public/ai.js'))}\n</script>\n<script>\n${safe(read('public/manual.js'))}\n</script>`);
+<script>\n${safe(read('public/app.js'))}\n</script>\n<script>\n${safe(read('public/station.js'))}\n</script>\n<script>\n${safe(read('public/ai.js'))}\n</script>\n<script>\n${safe(read('public/manual.js'))}\n</script>\n<script>\n${safe(read('public/settings.js'))}\n</script>`);
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), html);
 // ไฟล์ประกอบคู่มือ (แผนภาพ + วิดีโอ) วางคู่กับ index.html

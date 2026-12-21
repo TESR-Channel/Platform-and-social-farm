@@ -69,7 +69,7 @@ function drawBanner() {
   else if (ME.pendingPayment) h = `<div class="banner info">⏳ ได้รับสลิปชำระเงิน ฿${fmt(ME.pendingPayment.amount)} แล้ว กำลังรอแอดมินตรวจสอบ เมื่ออนุมัติแล้วจะใช้งานได้ทันที</div>`;
   else if (!ME.subscription) h = `<div class="banner bad">🔒 ${ME.lastSubscription ? `แพ็กเกจหมดอายุเมื่อ ${fmtTime(ME.lastSubscription.current_period_end)}` : 'ยังไม่ได้ชำระค่าบริการ'} — ต้องชำระเงินก่อนจึงจะใช้งานโปรแกรมได้ <span class="spacer"></span><a href="#billing"><button class="primary small">ชำระเงิน / แนบสลิป</button></a></div>`;
   else if (daysLeft <= 5) h = `<div class="banner warn">⚠️ แพ็กเกจจะหมดอายุในอีก ${daysLeft} วัน (${fmtTime(ME.subscription.current_period_end)}) <span class="spacer"></span><a href="#billing"><button class="small">ต่ออายุ</button></a></div>`;
-  if (VER?.updateAvailable) h += `<div class="banner warn">⬆️ มีเวอร์ชันใหม่ v${esc(VER.latest)} (ตอนนี้ v${esc(VER.current)}) <span class="spacer"></span><button class="primary small" onclick="$('#verBtn').onclick()">อัปเดตเลย</button></div>`;
+  if (VER?.updateAvailable) h += `<div class="banner warn">⬆️ มีเวอร์ชันใหม่ v${esc(VER.latest)} (ตอนนี้ v${esc(VER.current)}) <span class="spacer"></span><a href="#settings"><button class="primary small">อัปเดตเลย</button></a></div>`;
   $('#banner').innerHTML = h;
 }
 
@@ -83,14 +83,16 @@ async function checkVersion(force) {
   if (u) { u.classList.toggle('has-update', !!VER.updateAvailable); u.textContent = VER.updateAvailable ? `⬆️ อัปเดตเป็น v${VER.latest}` : '🔄 เช็กอัปเดต'; }
   drawBanner();
 }
-setInterval(() => ME && checkVersion(), 30 * 60000);
+setInterval(() => ME && checkVersion(), 2 * 60000);
+setTimeout(() => ME && checkVersion(), 20000); // แอปบนคอมเช็กกับ GitHub ตอนเปิด รอผลแล้วอัปเดตปุ่ม
 // มีสลิปรอตรวจ -> เช็กผลทุก 30 วิ พออนุมัติแล้วเปิดใช้งานให้ทันทีโดยไม่ต้องรีเฟรชเอง
 setInterval(async () => {
   if (!ME?.pendingPayment) return;
   try { const m = await api('/api/me'); if (!m.pendingPayment) { ME = m; boot(); toast(m.subscription ? 'อนุมัติการชำระเงินแล้ว ใช้งานได้เลย' : 'สลิปไม่ผ่านการตรวจ ดูรายละเอียดที่หน้าชำระเงิน'); } } catch {}
 }, 30000);
-$('#updBtn').onclick = () => $('#verBtn').onclick();
-$('#verBtn').onclick = async () => {
+$('#updBtn').onclick = () => { location.hash = '#settings'; };
+$('#verBtn').onclick = () => { location.hash = '#settings'; };
+const oldVersionModal = async () => {
   modal('<p class="muted">กำลังเช็กเวอร์ชันล่าสุด...</p>');
   await checkVersion(true);
   const v = VER || {};
@@ -131,7 +133,7 @@ function route() {
   clearInterval(timer); setNav(false); RID++;
   let page = (location.hash.slice(1).split('?')[0]) || 'dashboard';
   // ยังไม่จ่าย = เข้าได้แค่หน้าชำระเงิน (แอดมินเข้าได้ทุกหน้า)
-  if (ME && !ME.subscription && ME.user.role !== 'admin' && !['billing', 'platforms', 'manual', 'ai'].includes(page)) page = 'billing';
+  if (ME && !ME.subscription && ME.user.role !== 'admin' && !['billing', 'platforms', 'manual', 'ai', 'settings'].includes(page)) page = 'billing';
   document.querySelectorAll('aside nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#${page}`));
   const id = RID;
   (PAGES[page] || PAGES.dashboard)().catch(e => { if (id === RID) $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });

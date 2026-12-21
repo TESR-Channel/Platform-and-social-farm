@@ -49,7 +49,7 @@ async function status(force) {
       updateAvailable: !!u.latest && newer(u.latest, current()),
       online: !u.error, error: u.error || null, notes: u.notes || null,
       canSelfUpdate: !!u.canInstall, autoUpdate: true,
-      desktop: { platform: process.platform, downloaded: !!u.downloaded, progress: u.progress ?? null, downloadUrl: u.downloadUrl || null, manual: !!u.manual },
+      desktop: { platform: process.platform, downloaded: !!u.downloaded, progress: u.progress ?? null, downloadUrl: u.downloadUrl || null, manual: !!u.manual, checking: !!u.checking, checkedAt: u.checkedAt || null, dataDir: process.env.DATA_DIR },
     };
   }
   const c = await checkLatest(force);
