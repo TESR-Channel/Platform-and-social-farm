@@ -30,7 +30,10 @@ jobs:
           TAG: ${{ steps.v.outputs.tag }}
         run: |
           awk -v v="## ${TAG#v}" 'index($0,v)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          cat .github/release-footer.md >> notes.md   # ข้อมูลติดต่อ TESR ท้ายทุก Release
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # Release ที่สร้างเองแบบไม่มีคำอธิบาย -> ใส่รายการเปลี่ยนแปลง + ข้อมูลติดต่อ TESR ให้
+            [ -z "$(gh release view "$TAG" --json body --jq .body)" ] && gh release edit "$TAG" --notes-file notes.md || true
             # มี Release ของเวอร์ชันนี้แล้ว: push ธรรมดาข้ามไป (ต้องเปลี่ยนเลขเวอร์ชันก่อน) ส่วน tag/กดเองให้ build ซ้ำ
             [ "$GITHUB_REF_TYPE" = branch ] && [ "$GITHUB_EVENT_NAME" = push ] && echo "skip=true" >> "$GITHUB_OUTPUT" || true
           else
