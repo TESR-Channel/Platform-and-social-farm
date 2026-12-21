@@ -12,7 +12,7 @@
 | macOS (M1–M4 / Intel) | `FarmHub-x.y.z-Mac-arm64.dmg` / `-x64.dmg` | แจ้งเตือน + ปุ่มดาวน์โหลด (ยังไม่ได้เซ็นแอปกับ Apple) |
 | Linux | `.AppImage` (อัปเดตเอง) หรือ `.deb` (แจ้งเตือน) | |
 
-ออกเวอร์ชันใหม่: แก้ `version` ใน `package.json` + เพิ่มหัวข้อใน `CHANGELOG.md` → `git tag v0.5.1 && git push origin v0.5.1`
+ออกเวอร์ชันใหม่: แก้ `version` ใน `package.json` + เพิ่มหัวข้อใน `CHANGELOG.md` → commit + push (ระบบออก Release ให้เอง)
 GitHub Actions (`.github/workflows/release.yml`) จะสร้างตัวติดตั้งทั้ง 3 ระบบขึ้นหน้า Releases ให้เอง
 ระบบสมาชิกรายเดือนของแอปบนคอมใช้ Google Sheet เป็นศูนย์กลาง: ดู [`license-server/README.md`](license-server/README.md)
 
