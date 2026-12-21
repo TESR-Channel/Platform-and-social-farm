@@ -59,7 +59,13 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 .netflow .n{padding:4px 10px;border-radius:8px;border:1px solid var(--line);font-size:12px}
 .netflow .n.cur{border-color:var(--acc2);background:#ddf4ff;font-weight:600}
 .netflow .n.fin{background:#dafbe1;border-color:#aee5bb}
-.phones{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.phones{--pw:230px;display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--pw),var(--pw)));gap:14px}
+.phones.ps-s{--pw:150px}.phones.ps-l{--pw:320px}
+.phone{font-size:13px}
+.psize{display:inline-flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}.psize button{border:0;border-radius:0;padding:6px 12px}.psize button.on{background:var(--acc);color:#fff}
+.upd-btn{margin:10px 14px 0;width:calc(100% - 28px);background:#1b1b20;color:var(--gold);border:1px solid rgba(201,168,76,.5);font-weight:600}
+.upd-btn.has-update{background:var(--acc);color:#fff;border-color:var(--acc);animation:updPulse 2s infinite}
+@keyframes updPulse{50%{box-shadow:0 0 0 4px rgba(190,22,30,.35)}}
 .phone{border:2px solid #2a2f35;border-radius:16px;background:#0d0f12;color:#cfd3d8;aspect-ratio:9/16;display:flex;flex-direction:column;justify-content:space-between;padding:8px;font-size:12px;position:relative;overflow:hidden}
 .phone img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.9}
 .phone .top,.phone .bot{position:relative;z-index:1}
@@ -171,7 +177,7 @@ img,video{max-width:100%}
   .modal{padding:0;place-items:stretch}.modal-card{width:100%;max-height:100vh;height:100%;border-radius:0}
   .remote .screen{max-width:min(100%,360px);margin:0 auto}
   .keys{flex-wrap:wrap}
-  .phones{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+  .phones{grid-template-columns:repeat(auto-fill,minmax(min(var(--pw),44vw),1fr))}
   .tools{grid-template-columns:1fr 1fr;gap:10px}.tool{padding:12px}.tool .small{display:none}
   .mode-tabs{flex-wrap:wrap}.mode-tabs button{flex:1 1 30%}
   .paylist .pay{grid-template-columns:1fr}.paylist .pay img{width:100%;height:auto;max-height:260px}

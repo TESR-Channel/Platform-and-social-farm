@@ -13,7 +13,7 @@
   const b64 = s => (typeof Buffer !== 'undefined' ? Buffer.from(s, 'utf8').toString('base64') : btoa(String.fromCharCode(...new TextEncoder().encode(s))));
   const fromDataUrl = d => { const s = d.split(',')[1]; if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64')); const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 
-  function createAgent({ server, token, driver, flows, version, log = console.log, liveFrameMs = 400, idleFrameMs = 15000, onUpdate }) {
+  function createAgent({ server, token, driver, flows, version, log = console.log, liveFrameMs = 400, idleFrameMs = 5000, onUpdate }) {
     const busy = new Set(); const sizes = new Map(); let devices = []; let stopped = false;
     const status = new Map();   // serial -> ข้อความสถานะ (ให้หน้าเว็บสถานีแสดง)
     const setStatus = (serial, text) => { status.set(serial, { text, at: Date.now() }); };

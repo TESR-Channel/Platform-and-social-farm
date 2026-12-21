@@ -69,14 +69,19 @@ function drawBanner() {
   else if (ME.pendingPayment) h = `<div class="banner info">⏳ ได้รับสลิปชำระเงิน ฿${fmt(ME.pendingPayment.amount)} แล้ว กำลังรอแอดมินตรวจสอบ เมื่ออนุมัติแล้วจะใช้งานได้ทันที</div>`;
   else if (!ME.subscription) h = `<div class="banner bad">🔒 ${ME.lastSubscription ? `แพ็กเกจหมดอายุเมื่อ ${fmtTime(ME.lastSubscription.current_period_end)}` : 'ยังไม่ได้ชำระค่าบริการ'} — ต้องชำระเงินก่อนจึงจะใช้งานโปรแกรมได้ <span class="spacer"></span><a href="#billing"><button class="primary small">ชำระเงิน / แนบสลิป</button></a></div>`;
   else if (daysLeft <= 5) h = `<div class="banner warn">⚠️ แพ็กเกจจะหมดอายุในอีก ${daysLeft} วัน (${fmtTime(ME.subscription.current_period_end)}) <span class="spacer"></span><a href="#billing"><button class="small">ต่ออายุ</button></a></div>`;
+  if (VER?.updateAvailable) h += `<div class="banner warn">⬆️ มีเวอร์ชันใหม่ v${esc(VER.latest)} (ตอนนี้ v${esc(VER.current)}) <span class="spacer"></span><button class="primary small" onclick="$('#verBtn').onclick()">อัปเดตเลย</button></div>`;
   $('#banner').innerHTML = h;
 }
 
 // ---------- เลขเวอร์ชัน + ปุ่มอัปเดต ----------
 let VER = null;
+let PSIZE = localStorage.getItem('farmPsize') || 'm'; // ขนาดหน้าจอมือถือในหน้า มือถือ & รีโมท
 async function checkVersion(force) {
   try { VER = await api(`/api/version${force ? '?force=1' : ''}`); } catch { return; }
   $('#verBtn').classList.toggle('has-update', VER.updateAvailable);
+  const u = $('#updBtn');
+  if (u) { u.classList.toggle('has-update', !!VER.updateAvailable); u.textContent = VER.updateAvailable ? `⬆️ อัปเดตเป็น v${VER.latest}` : '🔄 เช็กอัปเดต'; }
+  drawBanner();
 }
 setInterval(() => ME && checkVersion(), 30 * 60000);
 // มีสลิปรอตรวจ -> เช็กผลทุก 30 วิ พออนุมัติแล้วเปิดใช้งานให้ทันทีโดยไม่ต้องรีเฟรชเอง
@@ -84,6 +89,7 @@ setInterval(async () => {
   if (!ME?.pendingPayment) return;
   try { const m = await api('/api/me'); if (!m.pendingPayment) { ME = m; boot(); toast(m.subscription ? 'อนุมัติการชำระเงินแล้ว ใช้งานได้เลย' : 'สลิปไม่ผ่านการตรวจ ดูรายละเอียดที่หน้าชำระเงิน'); } } catch {}
 }, 30000);
+$('#updBtn').onclick = () => $('#verBtn').onclick();
 $('#verBtn').onclick = async () => {
   modal('<p class="muted">กำลังเช็กเวอร์ชันล่าสุด...</p>');
   await checkVersion(true);
@@ -352,7 +358,8 @@ PAGES.devices = async () => {
     if (stale(rid)) return;
     view(`<h1>มือถือ & รีโมทหน้าจอ</h1>
       <p class="sub">เห็นหน้าจอมือถือทุกเครื่องสดบนเว็บ <b>คลิกเครื่องไหนก็รีโมทเครื่องนั้นได้เลย</b> (แตะ ปัด พิมพ์ เปิดแอป ติดตั้งแอป) · แยกมือถือเป็นกลุ่มตาม Wi-Fi/เราเตอร์ (เช่น 10 เครื่องต่อ 1 วง) แต่ละกลุ่มมีโปรแกรม agent 1 ตัวที่ต่อเน็ตวงนั้น แล้วส่งข้อมูลกลับมาที่เว็บนี้เอง ทุกกลุ่มจึงเห็นรวมกันหน้าเดียว ไม่ต้องสลับ Wi-Fi</p>
-      <div class="row" style="margin-bottom:14px"><button class="primary" id="addG">+ เพิ่มกลุ่มเน็ต</button></div>
+      <div class="row" style="margin-bottom:14px"><button class="primary" id="addG">+ เพิ่มกลุ่มเน็ต</button><span class="spacer"></span>
+        <span class="small muted">ขนาดหน้าจอมือถือ</span><span class="psize">${[['s', 'เล็ก'], ['m', 'กลาง'], ['l', 'ใหญ่']].map(([k, l]) => `<button class="small ${PSIZE === k ? 'on' : ''}" data-psize="${k}">${l}</button>`).join('')}</span></div>
       ${groups.map(g => {
         const ds = devs.filter(d => d.group_id === g.id);
         return `<div class="group-card"><div class="row"><h2 style="margin:0">${esc(g.name)}</h2><span class="muted">📡 ${esc(g.network_label || '-')}</span>
@@ -361,7 +368,7 @@ PAGES.devices = async () => {
           ${g.agent_version ? `<span class="small">agent v${esc(g.agent_version)} ${VER && VER.agent !== g.agent_version ? `<button class="small" data-updagent="${g.id}">อัปเดต agent</button>` : '✅'}</span>` : ''}
           <button class="small" data-setup="${g.id}">วิธีต่อมือถือ</button></div>
           ${g.ip_shared ? '<div class="warnbox">⚠️ กลุ่มนี้ออกเน็ตด้วย IP เดียวกับอีกกลุ่ม แปลว่ายังไม่ได้แยกเน็ตจริง เสี่ยงโดนแพลตฟอร์มมองว่าเป็นฟาร์ม</div>' : ''}
-          <div class="phones" style="margin-top:12px">${ds.map(d => `<div class="phone ${d.status}" data-dev="${d.id}" title="คลิกเพื่อรีโมท" style="cursor:pointer">
+          <div class="phones ps-${PSIZE}" style="margin-top:12px">${ds.map(d => `<div class="phone ${d.status}" data-dev="${d.id}" title="คลิกเพื่อรีโมท" style="cursor:pointer">
             ${d.status !== 'offline' ? `<img data-frame="${d.id}" class="live">` : ''}
             <div class="top">${esc(d.name)}</div>
             ${d.status === 'offline' ? '<div class="scr">ออฟไลน์</div>' : ''}
@@ -371,6 +378,11 @@ PAGES.devices = async () => {
     document.querySelectorAll('[data-dev]').forEach(el => el.onclick = () => openRemote(devs.find(d => d.id == el.dataset.dev)));
     document.querySelectorAll('[data-updagent]').forEach(b => b.onclick = async () => { await api(`/api/groups/${b.dataset.updagent}/update-agent`, { method: 'POST' }); toast('สั่งอัปเดตแล้ว agent จะอัปเดตตัวเองเมื่อมือถือทำงานเสร็จ'); });
     document.querySelectorAll('[data-setup]').forEach(b => b.onclick = () => setup(groups.find(g => g.id == b.dataset.setup)));
+    document.querySelectorAll('[data-psize]').forEach(b => b.onclick = () => {
+      PSIZE = b.dataset.psize; localStorage.setItem('farmPsize', PSIZE);
+      document.querySelectorAll('[data-psize]').forEach(x => x.classList.toggle('on', x === b));
+      document.querySelectorAll('.phones').forEach(x => { x.classList.remove('ps-s', 'ps-m', 'ps-l'); x.classList.add(`ps-${PSIZE}`); });
+    });
     $('#addG').onclick = () => {
       modal(`<h2>เพิ่มกลุ่มเน็ต</h2><form id="gForm"><label>ชื่อกลุ่ม<input name="name" placeholder="กลุ่ม 4" required></label>
         <label>ชื่อ Wi-Fi / ซิมเราเตอร์<input name="network_label" placeholder="WiFi-D (DTAC)"></label><button class="primary">สร้าง</button> <button type="button" onclick="closeModal()">ปิด</button></form>`);
