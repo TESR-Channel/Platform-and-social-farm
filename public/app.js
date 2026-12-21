@@ -63,7 +63,9 @@ async function boot() {
 function drawBanner() {
   let h = '';
   const daysLeft = ME.subscription ? Math.ceil((new Date(ME.subscription.current_period_end) - Date.now()) / 864e5) : 0;
-  if (ME.user.role === 'admin') h = '';
+  const L = ME.license || {};
+  if (L.mode === 'unlocked') h = `<div class="banner info">🧪 แอปบนคอมโหมดทดสอบ: ยังไม่ได้เชื่อมศูนย์สมาชิก (Google Sheet) จึงเปิดใช้งานได้ทุกฟีเจอร์</div>`;
+  else if (ME.user.role === 'admin') h = '';
   else if (ME.pendingPayment) h = `<div class="banner info">⏳ ได้รับสลิปชำระเงิน ฿${fmt(ME.pendingPayment.amount)} แล้ว กำลังรอแอดมินตรวจสอบ เมื่ออนุมัติแล้วจะใช้งานได้ทันที</div>`;
   else if (!ME.subscription) h = `<div class="banner bad">🔒 ${ME.lastSubscription ? `แพ็กเกจหมดอายุเมื่อ ${fmtTime(ME.lastSubscription.current_period_end)}` : 'ยังไม่ได้ชำระค่าบริการ'} — ต้องชำระเงินก่อนจึงจะใช้งานโปรแกรมได้ <span class="spacer"></span><a href="#billing"><button class="primary small">ชำระเงิน / แนบสลิป</button></a></div>`;
   else if (daysLeft <= 5) h = `<div class="banner warn">⚠️ แพ็กเกจจะหมดอายุในอีก ${daysLeft} วัน (${fmtTime(ME.subscription.current_period_end)}) <span class="spacer"></span><a href="#billing"><button class="small">ต่ออายุ</button></a></div>`;
@@ -77,19 +79,29 @@ async function checkVersion(force) {
   $('#verBtn').classList.toggle('has-update', VER.updateAvailable);
 }
 setInterval(() => ME && checkVersion(), 30 * 60000);
+// มีสลิปรอตรวจ -> เช็กผลทุก 30 วิ พออนุมัติแล้วเปิดใช้งานให้ทันทีโดยไม่ต้องรีเฟรชเอง
+setInterval(async () => {
+  if (!ME?.pendingPayment) return;
+  try { const m = await api('/api/me'); if (!m.pendingPayment) { ME = m; boot(); toast(m.subscription ? 'อนุมัติการชำระเงินแล้ว ใช้งานได้เลย' : 'สลิปไม่ผ่านการตรวจ ดูรายละเอียดที่หน้าชำระเงิน'); } } catch {}
+}, 30000);
 $('#verBtn').onclick = async () => {
   modal('<p class="muted">กำลังเช็กเวอร์ชันล่าสุด...</p>');
   await checkVersion(true);
   const v = VER || {};
-  const isAdmin = ME.user.role === 'admin';
+  const D = v.desktop; // แอปบนคอม (ตัวติดตั้ง) -> เจ้าของเครื่องกดอัปเดตเองได้
+  const isAdmin = ME.user.role === 'admin' || !!D;
+  const autoTxt = D ? (D.manual ? 'แจ้งเตือนเมื่อมีเวอร์ชันใหม่ (ดาวน์โหลดตัวติดตั้งใหม่แล้วติดตั้งทับได้เลย ข้อมูลไม่หาย)' : 'เปิด (ดาวน์โหลดเวอร์ชันใหม่ให้เองเบื้องหลัง กดติดตั้งเมื่อพร้อม)')
+    : v.autoUpdate ? 'เปิด (อัปเดตเองเมื่อมีอินเทอร์เน็ตและไม่มีงานค้าง)' : 'ปิด (ตั้ง AUTO_UPDATE=1 เพื่อเปิด)';
+  const dlTxt = D && v.updateAvailable && !D.manual && !D.downloaded ? `<p class="small muted">กำลังดาวน์โหลดเวอร์ชันใหม่${D.progress != null ? ` ${Math.round(D.progress)}%` : ''}... เสร็จแล้วปุ่มติดตั้งจะกดได้</p>` : '';
   $('#modalBody').innerHTML = `<h2>เวอร์ชันโปรแกรม</h2>
-    <table><tr><td>เวอร์ชันที่ใช้อยู่</td><td><b>v${esc(v.current)}</b></td></tr>
+    <table><tr><td>เวอร์ชันที่ใช้อยู่</td><td><b>v${esc(v.current)}</b>${D ? ' <span class="small muted">(แอปบนคอม)</span>' : ''}</td></tr>
     <tr><td>เวอร์ชันล่าสุด</td><td>${v.online ? `<b>v${esc(v.latest)}</b> ${v.updateAvailable ? pill('s-pending', 'มีอัปเดตใหม่') : pill('s-done', 'ล่าสุดแล้ว')}` : `<span class="muted">เช็กไม่ได้ (${esc(v.error)})</span>`}</td></tr>
     <tr><td>โปรแกรม agent มือถือ</td><td>v${esc(v.agent)} <span class="small muted">— agent ทุกกลุ่มอัปเดตตามเว็บให้อัตโนมัติ</span></td></tr>
-    <tr><td>อัปเดตอัตโนมัติ</td><td>${v.autoUpdate ? 'เปิด (อัปเดตเองเมื่อมีอินเทอร์เน็ตและไม่มีงานค้าง)' : 'ปิด (ตั้ง AUTO_UPDATE=1 เพื่อเปิด)'}</td></tr></table>
-    ${v.notes ? `<h2 style="margin-top:16px">มีอะไรใหม่</h2><pre>${esc(v.notes)}</pre>` : ''}
+    <tr><td>อัปเดตอัตโนมัติ</td><td>${autoTxt}</td></tr></table>
+    ${v.notes ? `<h2 style="margin-top:16px">มีอะไรใหม่</h2><pre>${esc(v.notes)}</pre>` : ''}${dlTxt}
     <div class="row" style="margin-top:14px">
-      ${v.updateAvailable && isAdmin ? `<button class="primary" id="doUpd" ${v.canSelfUpdate ? '' : 'disabled'}>อัปเดตเป็น v${esc(v.latest)} เดี๋ยวนี้</button>` : ''}
+      ${v.updateAvailable && D?.manual && D.downloadUrl ? `<a class="btn primary" href="${esc(D.downloadUrl)}" target="_blank" rel="noopener">ดาวน์โหลด v${esc(v.latest)}</a>` : ''}
+      ${v.updateAvailable && isAdmin && !D?.manual ? `<button class="primary" id="doUpd" ${v.canSelfUpdate ? '' : 'disabled'}>${D ? `รีสตาร์ตและติดตั้ง v${esc(v.latest)}` : `อัปเดตเป็น v${esc(v.latest)} เดี๋ยวนี้`}</button>` : ''}
       ${v.updateAvailable && !isAdmin ? '<span class="muted">ผู้ดูแลระบบจะอัปเดตให้เร็วๆ นี้</span>' : ''}
       <button onclick="closeModal()">ปิด</button></div><p id="updMsg" class="small"></p>`;
   $('#doUpd') && ($('#doUpd').onclick = async () => {
@@ -484,7 +496,7 @@ PAGES.billing = async () => {
         <label>วันเวลาที่โอน<input type="datetime-local" name="transfer_at" required></label>
         <label>หมายเหตุ (ไม่บังคับ)<input name="note" placeholder="เช่น โอนจากบัญชีบริษัท"></label>
         <button class="primary" ${me.pendingPayment ? 'disabled' : ''}>ส่งสลิปให้แอดมินตรวจ</button>
-        <p class="small muted">สลิปจะถูกเก็บใน Google Drive และบันทึกลง Google Sheet ของผู้ดูแล เมื่อแอดมินตรวจยอดเงินเข้าแล้วกดอนุมัติ แพ็กเกจจะต่ออายุให้ทันที</p></form></div></div>
+        <p class="small muted">สลิปจะถูกเก็บใน Google Drive และบันทึกลง Google Sheet ของผู้ดูแล เมื่อแอดมินตรวจยอดเงินเข้าแล้วกดอนุมัติ แพ็กเกจจะต่ออายุให้ทันที${me.license?.mode === 'license' ? ' (แอปเช็กผลให้เองทุก 30 วินาทีขณะรอ ต้องต่ออินเทอร์เน็ต)' : ''}</p></form></div></div>
     <div class="card"><h2>ประวัติการชำระเงิน</h2><table><tr><th>#</th><th>วันที่แจ้ง</th><th>แพ็กเกจ</th><th>ยอด</th><th>สถานะ</th><th></th></tr>
       ${hist.map(h => `<tr><td>${h.id}</td><td>${fmtTime(h.created_at + (h.created_at.includes('T') ? '' : 'Z'))}</td><td>${esc(plans[h.plan]?.name)} × ${h.months} เดือน</td><td>฿${fmt(h.amount)}</td>
         <td>${pill(PC[h.status], PS[h.status])} ${h.reject_reason ? `<span class="small err">${esc(h.reject_reason)}</span>` : ''}</td><td><a href="${media(`/api/payments/${h.id}/slip`)}" target="_blank" class="small">สลิป</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มี</td></tr>'}</table></div>`);

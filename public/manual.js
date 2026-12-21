@@ -8,12 +8,24 @@ const MANUAL = [
   { id: 'start', icon: '🚀', title: 'เริ่มต้นใช้งานใน 5 นาที', who: 'ทุกคน',
     intro: 'ภาพรวมว่าต้องทำอะไรบ้างตามลำดับ ตั้งแต่สมัครจนโพสต์ได้',
     steps: [
+      { say: 'ติดตั้งแอป FarmHub บนคอม (หรือเปิดเว็บ FarmHub) แล้วสมัครสมาชิก — ดูหัวข้อ "ติดตั้งแอป" · เลขเวอร์ชันอยู่ตรงนี้ กดเพื่อเช็ก/อัปเดต', el: '#verBtn' },
       { say: 'ชำระค่าแพ็กเกจที่เมนู "แพ็กเกจ & ชำระเงิน" (แนบสลิป แอดมินอนุมัติแล้วใช้ได้ทันที)', go: '#billing', el: NAV('#billing') },
       { say: 'ใส่ API key ของ AI ที่เมนู "ตั้งค่า AI" (ไม่ใส่ก็ได้ ระบบใช้แคปชันสำเร็จรูปแทน)', go: '#ai', el: NAV('#ai') },
       { say: 'เพิ่มช่องของคุณที่เมนู "ช่องทั้งหมด" (เพิ่มทีละช่อง หรือนำเข้า CSV ทีละพันช่อง)', go: '#channels', el: NAV('#channels') },
       { say: 'ต่อมือถือผ่าน USB Hub ที่เมนู "สถานีมือถือ (USB)"', go: '#station', el: NAV('#station') },
       { say: 'สั่งงานที่เมนู "เครื่องมือ" แล้วดูความคืบหน้า + เวลาที่เหลือที่ "งานที่สั่ง"', go: '#tools', el: NAV('#tools') },
     ] },
+  { id: 'install', icon: '💾', title: 'ติดตั้งแอป FarmHub บนคอม (Windows / Mac / Linux)', who: 'ทุกคน',
+    intro: 'ดาวน์โหลดตัวติดตั้งจากหน้า Releases บน GitHub ลงครั้งเดียว เปิดแล้วใช้ได้เลย ต่อมือถือ USB ได้ในตัว แอปแจ้งเตือนและอัปเดตเวอร์ชันใหม่ให้เอง',
+    list: ['ดาวน์โหลด: <a href="https://github.com/TESR-Channel/Platform-and-social-farm/releases/latest" target="_blank" rel="noopener">github.com/TESR-Channel/Platform-and-social-farm/releases</a>',
+      'Windows: ไฟล์ FarmHub-Setup-…-Windows.exe → ดับเบิลคลิก → ถ้าขึ้น "Windows protected your PC" กด More info → Run anyway (ยังไม่ได้ซื้อใบรับรองเซ็นแอป)',
+      'Windows ต้องมีไดรเวอร์ USB ของมือถือ ครั้งแรกครั้งเดียว: ลง "Google USB Driver" หรือไดรเวอร์ของยี่ห้อมือถือ (Samsung/Xiaomi/OPPO) — หรือใช้ Zadig เลือกมือถือแล้วติดตั้ง WinUSB',
+      'Mac: ไฟล์ …-Mac-arm64.dmg (ชิป M1–M4) หรือ …-Mac-x64.dmg (Intel) → ลาก FarmHub ใส่ Applications → ครั้งแรกคลิกขวาที่แอป > Open > Open (ยังไม่ได้เซ็นกับ Apple)',
+      'Linux: ไฟล์ .AppImage (คลิกขวา > Properties > อนุญาตให้รัน แล้วดับเบิลคลิก) หรือ .deb (sudo apt install ./FarmHub-…-Linux-amd64.deb ซึ่งลงกฎ USB ให้ด้วย)',
+      'เปิดแอป → สมัครสมาชิก → ชำระเงิน/แนบสลิป → TESR อนุมัติแล้วแอปเปิดใช้งานเอง',
+      'ปิดหน้าต่าง = แอปยังทำงานที่ถาดมุมจอ (งานโพสต์/สถานีมือถือไม่หยุด) จะออกจริงให้คลิกขวาไอคอน > ออกจาก FarmHub',
+      'อัปเดต: กดเลขเวอร์ชันข้างโลโก้ — Windows / Linux AppImage ดาวน์โหลดเองเบื้องหลังแล้วกด "รีสตาร์ตและติดตั้ง" · Mac / .deb กด "ดาวน์โหลด" แล้วติดตั้งทับ ข้อมูลไม่หาย',
+      'ข้อมูลทั้งหมดเก็บในเครื่องคุณ (เมนูถาด > เปิดโฟลเดอร์ข้อมูล) ถอนการติดตั้งแล้วข้อมูลยังอยู่'] },
   { id: 'usb', icon: '🔌', title: 'ระบบต่อมือถือผ่าน USB Hub (System Diagram)', who: 'คนติดตั้งเครื่อง',
     intro: 'คอม 1 เครื่อง + USB Hub ที่มีไฟเลี้ยง 1 ตัว = 1 กลุ่ม (ประมาณ 10 เครื่อง) คอมสั่งงานมือถือผ่านสาย USB ฮับชาร์จไฟให้มือถือไปด้วย ส่วนมือถือต่อ Wi-Fi/ซิมแค่เพื่อออกอินเทอร์เน็ต จึงไม่ต้องกังวลว่าเราเตอร์รับไม่ไหว',
     diagram: true,
@@ -133,7 +145,7 @@ PAGES.manual = async () => {
       ${vids.includes(cur.id) ? `<video class="mvideo" src="manual/${cur.id}.mp4" controls playsinline preload="metadata"></video>` : ''}
       ${cur.steps ? `<div class="row" style="margin:10px 0"><button class="primary" id="mPlay">▶ เล่นสาธิต (ระบบกดให้ดู)</button><button id="mWalk">👣 ทำตามทีละขั้น</button></div>
         <ol class="msteps">${cur.steps.map(s => `<li>${esc(s.say)}</li>`).join('')}</ol>` : ''}
-      ${cur.list ? `<ul class="mlist">${cur.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${cur.list ? `<ul class="mlist">${cur.list.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
       <div class="row" style="margin-top:16px">${(() => { const i = items.indexOf(cur); return `${i > 0 ? `<a href="#manual?s=${items[i - 1].id}"><button>← ${esc(items[i - 1].title)}</button></a>` : ''}<span class="spacer"></span>${items[i + 1] ? `<a href="#manual?s=${items[i + 1].id}"><button>${esc(items[i + 1].title)} →</button></a>` : ''}`; })()}</div>
     </article></div>`);
   if (cur.steps) { $('#mPlay').onclick = () => tour(cur, true); $('#mWalk').onclick = () => tour(cur, false); }

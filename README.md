@@ -3,7 +3,22 @@
 เว็บแอปแบบสมัครสมาชิกรายเดือน ลูกค้าได้ username/password เข้ามาใช้ผ่านเว็บ ไม่ต้องติดตั้งโปรแกรม
 (ยกเว้นคอมที่เสียบมือถือ ต้องรันโปรแกรม agent เล็กๆ 1 ตัวต่อ 1 กลุ่มเน็ต)
 
-## ทดลองรัน
+## ดาวน์โหลดแอปบนคอม (Windows / Mac / Linux)
+**[⬇️ หน้า Releases](https://github.com/TESR-Channel/Platform-and-social-farm/releases/latest)** — ลงแล้วเปิดใช้ได้เลย ต่อมือถือ USB ได้ในตัว แอปแจ้งเตือนและอัปเดตเวอร์ชันใหม่ให้เอง
+
+| ระบบ | ไฟล์ | อัปเดต |
+|---|---|---|
+| Windows 10/11 | `FarmHub-Setup-x.y.z-Windows.exe` | ดาวน์โหลดเองเบื้องหลัง กด "รีสตาร์ตและติดตั้ง" |
+| macOS (M1–M4 / Intel) | `FarmHub-x.y.z-Mac-arm64.dmg` / `-x64.dmg` | แจ้งเตือน + ปุ่มดาวน์โหลด (ยังไม่ได้เซ็นแอปกับ Apple) |
+| Linux | `.AppImage` (อัปเดตเอง) หรือ `.deb` (แจ้งเตือน) | |
+
+ออกเวอร์ชันใหม่: แก้ `version` ใน `package.json` + เพิ่มหัวข้อใน `CHANGELOG.md` → `git tag v0.5.1 && git push origin v0.5.1`
+GitHub Actions (`.github/workflows/release.yml`) จะสร้างตัวติดตั้งทั้ง 3 ระบบขึ้นหน้า Releases ให้เอง
+ระบบสมาชิกรายเดือนของแอปบนคอมใช้ Google Sheet เป็นศูนย์กลาง: ดู [`license-server/README.md`](license-server/README.md)
+
+รันแอปบนคอมจากซอร์สโค้ด: `npm install && npm run app` (`npm run app:demo` = มีข้อมูลตัวอย่าง) · สร้างตัวติดตั้งเอง: `npm run dist`
+
+## ทดลองรัน (เว็บเซิร์ฟเวอร์)
 ```
 npm install
 npm run demo          # เปิด http://localhost:3000

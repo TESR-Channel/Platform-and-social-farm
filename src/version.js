@@ -37,7 +37,21 @@ async function checkLatest(force = false) {
   return cache;
 }
 
+// แอปบนคอม (Electron) ตั้ง global.FARM_DESKTOP ไว้ -> ใช้ระบบอัปเดตของตัวติดตั้งแทน git pull
+const desktop = () => global.FARM_DESKTOP || null;
+
 async function status(force) {
+  const d = desktop();
+  if (d) {
+    const u = await d.status(force);
+    return {
+      current: current(), agent: agentVersion(), latest: u.latest || null,
+      updateAvailable: !!u.latest && newer(u.latest, current()),
+      online: !u.error, error: u.error || null, notes: u.notes || null,
+      canSelfUpdate: !!u.canInstall, autoUpdate: true,
+      desktop: { platform: process.platform, downloaded: !!u.downloaded, progress: u.progress ?? null, downloadUrl: u.downloadUrl || null, manual: !!u.manual },
+    };
+  }
   const c = await checkLatest(force);
   return {
     current: current(), agent: agentVersion(), latest: c.latest,
@@ -50,6 +64,7 @@ async function status(force) {
 
 let updating = false;
 function selfUpdate() {
+  if (desktop()) return desktop().install();
   if (updating) return Promise.reject(new Error('กำลังอัปเดตอยู่'));
   if (!fs.existsSync(path.join(ROOT, '.git'))) return Promise.reject(new Error('ติดตั้งแบบไม่มี git อัปเดตอัตโนมัติไม่ได้ ให้ดาวน์โหลดเวอร์ชันใหม่แทน'));
   updating = true;
@@ -66,7 +81,7 @@ function selfUpdate() {
 
 // อัปเดตเองอัตโนมัติ (ถ้าเปิด AUTO_UPDATE=1) เมื่อไม่มีงานกำลังโพสต์
 function startAutoUpdate(isIdle) {
-  if (process.env.AUTO_UPDATE !== '1') return;
+  if (desktop() || process.env.AUTO_UPDATE !== '1') return;
   setInterval(async () => {
     const s = await status(true);
     if (s.updateAvailable && s.canSelfUpdate && isIdle()) {
@@ -76,4 +91,4 @@ function startAutoUpdate(isIdle) {
   }, 60 * 60000);
 }
 
-module.exports = { current, agentVersion, status, selfUpdate, startAutoUpdate, newer };
+module.exports = { desktop, current, agentVersion, status, selfUpdate, startAutoUpdate, newer };

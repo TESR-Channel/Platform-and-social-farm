@@ -95,7 +95,7 @@ function stationStop() {
   STATION.agent?.stop(); STATION.agent = null; STATION.wakeLock?.release?.().catch(() => {}); STATION.wakeLock = null;
   slog('⏹ หยุดสถานีแล้ว (มือถือยังเสียบอยู่ แต่จะไม่รับงาน)'); stationDraw();
 }
-window.addEventListener('beforeunload', e => { if (STATION.agent) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (STATION.agent && !window.FARM_APP?.desktop) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', async () => { if (STATION.agent && document.visibilityState === 'visible' && !STATION.wakeLock) { try { STATION.wakeLock = await navigator.wakeLock?.request('screen'); } catch {} } });
 
 // ---------- หน้าเว็บ ----------
@@ -117,16 +117,19 @@ PAGES.station = async () => {
   const saved = Number(localStorage.getItem('farm_station_group')) || groups.find(g => !String(g.agent_token).startsWith('sim_'))?.id || groups[0]?.id;
   const ok = stationSupported() && !demo;
   const chk = (good, text) => `<li>${good ? '✅' : '❌'} ${text}</li>`;
-  view(`<h1>สถานีมือถือบนเว็บ <span class="small muted">(USB · ไม่ต้องติดตั้งโปรแกรม)</span></h1>
-    <div class="card"><div class="diagram-mini">💻 คอมเครื่องนี้ (Chrome/Edge) <span>──USB──▶</span> 🔌 USB Hub มีไฟเลี้ยง (ชาร์จ+สั่งงาน) <span>──USB──▶</span> 📱📱📱 มือถือหลายเครื่อง <span class="muted">· มือถือออกเน็ตเองผ่าน Wi-Fi/ซิม</span> <a href="#manual?s=usb">ดูแผนภาพเต็ม</a></div></div>
+  const APP = window.FARM_APP?.desktop; // รันในแอป FarmHub บนคอม
+  view(`<h1>สถานีมือถือ${APP ? '' : 'บนเว็บ'} <span class="small muted">(USB${APP ? ' · แอปบนคอม' : ' · ไม่ต้องติดตั้งโปรแกรม'})</span></h1>
+    <div class="card"><div class="diagram-mini">💻 คอมเครื่องนี้ (${APP ? 'แอป FarmHub' : 'Chrome/Edge'}) <span>──USB──▶</span> 🔌 USB Hub มีไฟเลี้ยง (ชาร์จ+สั่งงาน) <span>──USB──▶</span> 📱📱📱 มือถือหลายเครื่อง <span class="muted">· มือถือออกเน็ตเองผ่าน Wi-Fi/ซิม</span> <a href="#manual?s=usb">ดูแผนภาพเต็ม</a></div></div>
     ${demo ? `<div class="banner info">นี่คือเดโมออนไลน์ เบราว์เซอร์ไม่ยอมให้หน้าเดโมแตะพอร์ต USB — ใช้งานจริงให้เปิดเว็บ FarmHub ของคุณใน Chrome/Edge บนคอมที่เสียบ USB Hub ไว้ (ด้านล่างเป็นหน้าตาจริงของหน้านี้)</div>` : ''}
     <div class="grid2">
       <div class="card"><h2>เช็กความพร้อม</h2><ul class="readiness">
-        ${chk(!!navigator.usb, 'เบราว์เซอร์รองรับ WebUSB (Chrome / Edge บนคอม Windows, Mac, Linux, ChromeOS)')}
-        ${chk(window.isSecureContext, 'เว็บเปิดผ่าน https:// (หรือ localhost)')}
+        ${APP ? chk(!!navigator.usb, 'แอป FarmHub บนคอม ต่อ USB ได้ในตัว') : `${chk(!!navigator.usb, 'เบราว์เซอร์รองรับ WebUSB (Chrome / Edge บนคอม Windows, Mac, Linux, ChromeOS)')}
+        ${chk(window.isSecureContext, 'เว็บเปิดผ่าน https:// (หรือ localhost)')}`}
+        ${APP && window.FARM_APP.platform === 'win32' ? '<li>☑️ Windows: ติดตั้งไดรเวอร์ USB ของมือถือ (WinUSB) ครั้งแรกครั้งเดียว <a href="#manual?s=install">ดูวิธี</a></li>' : ''}
+        ${APP && window.FARM_APP.platform === 'linux' ? '<li>☑️ Linux: ติดตั้งแพ็กเกจ android-sdk-platform-tools-common (กฎ udev) ครั้งแรกครั้งเดียว</li>' : ''}
         <li>☑️ เปิด "USB debugging" ในมือถือทุกเครื่อง</li>
         <li>☑️ ปิดโปรแกรมอื่นที่จับมือถือ เช่น adb, Android Studio, scrcpy</li>
-        <li>☑️ เปิดแท็บนี้ค้างไว้ ไม่ย่อหน้าต่าง (เปิดเป็นหน้าต่างแยกได้)</li></ul>
+        <li>☑️ ${APP ? 'ปิดหน้าต่างได้ แอปยังทำงานต่อที่ถาด (ไอคอนมุมจอ) — คลิกขวา > ออก เมื่อต้องการหยุด' : 'เปิดแท็บนี้ค้างไว้ ไม่ย่อหน้าต่าง (เปิดเป็นหน้าต่างแยกได้)'}</li></ul>
         <a href="#manual?s=station">📖 วิธีใช้ทีละขั้น + วิดีโอ</a></div>
       <div class="card"><h2>ตั้งค่าสถานี</h2>
         <label>สถานีนี้คือกลุ่มมือถือ<select id="stGroup">${groups.map(g => `<option value="${g.id}" ${g.id === saved ? 'selected' : ''}>${esc(g.name)} · ${esc(g.network_label || '')}</option>`).join('')}</select></label>

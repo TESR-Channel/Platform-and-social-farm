@@ -13,6 +13,7 @@ const fs = require('fs');
 const remote = require('./remote');
 const { TOOLS } = require('./tools');
 const ai = require('./ai');
+const license = require('./license');
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -25,20 +26,27 @@ const uid = req => req.user.id;
 const token = p => `${p}_${crypto.randomBytes(20).toString('hex')}`;
 
 // ================= บัญชีผู้ใช้ =================
-app.post('/api/signup', wrap((req, res) => {
+app.post('/api/signup', wrap(async (req, res) => {
   const { email, username, password } = req.body;
   if (!email || !username || !password || password.length < 8) throw new Error('กรอกข้อมูลให้ครบ รหัสผ่านอย่างน้อย 8 ตัว');
   const r = db.prepare('INSERT INTO users (email, username, password_hash) VALUES (?,?,?)').run(email.trim().toLowerCase(), username.trim(), hashPassword(password));
-  billing.startTrial(Number(r.lastInsertRowid));      // ทดลองใช้ฟรี 7 วัน
+  billing.startTrial(Number(r.lastInsertRowid));      // ทดลองใช้ฟรีถ้าตั้ง TRIAL_DAYS
+  // แอปบนคอม: ลงทะเบียนกับศูนย์สมาชิก (Google Sheet) — ออฟไลน์ก็สมัครได้ จะลงทะเบียนให้ตอนเข้าสู่ระบบครั้งถัดไป
+  try { await license.register(db.prepare('SELECT * FROM users WHERE id=?').get(Number(r.lastInsertRowid)), password); }
+  catch (e) {
+    if (!e.offline) { db.prepare('DELETE FROM users WHERE id=?').run(Number(r.lastInsertRowid)); throw e; } // เช่น อีเมลนี้เป็นของคนอื่น
+    console.error('license register:', e.message);
+  }
   const t = createSession(Number(r.lastInsertRowid));
   res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; Path=/; SameSite=Lax; Max-Age=2592000`);
   res.json({ ok: true });
 }));
 
-app.post('/api/login', wrap((req, res) => {
+app.post('/api/login', wrap(async (req, res) => {
   const { username, password } = req.body;
   const u = db.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(username, (username || '').toLowerCase());
   if (!u || !verifyPassword(password, u.password_hash)) throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+  await license.ensureKey(u, password);
   res.setHeader('Set-Cookie', `sid=${createSession(u.id)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=2592000`);
   res.json({ ok: true });
 }));
@@ -49,20 +57,29 @@ app.post('/api/logout', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/me', requireAuth, (req, res) => {
+const lastRefresh = new Map();
+app.get('/api/me', requireAuth, wrap(async (req, res) => {
+  // แอปบนคอม: มีสลิปรอตรวจ -> ถามศูนย์สมาชิกบ่อยขึ้น (ทุก 30 วิ) ให้เปิดใช้งานทันทีที่แอดมินอนุมัติในชีต
+  if (license.enabled() && Date.now() - (lastRefresh.get(uid(req)) || 0) > 30000
+      && db.prepare("SELECT 1 FROM payments WHERE user_id=? AND status='pending'").get(uid(req))) {
+    lastRefresh.set(uid(req), Date.now());
+    await license.refresh(uid(req)).catch(() => {});
+  }
   const sub = billing.activeSubscription(uid(req));
   const last = billing.latestSubscription(uid(req));
   const pending = db.prepare("SELECT id, plan, months, amount, created_at FROM payments WHERE user_id=? AND status='pending' ORDER BY id DESC LIMIT 1").get(uid(req));
   res.json({ user: req.user, subscription: sub, lastSubscription: last, pendingPayment: pending || null,
-    plan: sub ? { id: sub.plan, ...billing.PLANS[sub.plan] } : null, usage: billing.usage(uid(req)), version: version.current() });
-});
+    plan: sub ? { id: sub.plan, ...billing.PLANS[sub.plan] } : null, usage: billing.usage(uid(req)), version: version.current(), license: license.info() });
+}));
 
 // ================= เวอร์ชัน + อัปเดต =================
 app.get('/api/version', wrap(async (req, res) => res.json(await version.status(req.query.force === '1'))));
 app.post('/api/admin/update', requireAuth, wrap(async (req, res) => {
-  if (req.user.role !== 'admin') throw new Error('เฉพาะแอดมิน');
+  // แอปบนคอม: เจ้าของเครื่องกดอัปเดตเองได้ / เว็บเซิร์ฟเวอร์: เฉพาะแอดมิน
+  if (req.user.role !== 'admin' && !version.desktop()) throw new Error('เฉพาะแอดมิน');
   const s = await version.status(true);
   if (!s.updateAvailable) throw new Error(s.online ? 'เป็นเวอร์ชันล่าสุดแล้ว' : `เช็กเวอร์ชันไม่ได้: ${s.error}`);
+  if (s.desktop?.manual) throw new Error('เครื่อง Mac ต้องดาวน์โหลดตัวติดตั้งใหม่จากหน้า Releases');
   await version.selfUpdate();
   res.json({ ok: true, from: s.current, to: s.latest, message: 'อัปเดตแล้ว ระบบกำลังรีสตาร์ต' });
 }));
@@ -519,14 +536,24 @@ setInterval(async () => {
   }
 }, 20000);
 
-const PORT = process.env.PORT || 3000;
-if (require.main === module) {
-  require('./seed').ensureSeed();
+// เริ่มเซิร์ฟเวอร์ (ใช้ทั้งตอนรัน `npm start` และในแอปบนคอม desktop/main.js)
+// host: ค่าเริ่มต้นเปิดทุกการ์ดเครือข่าย ตั้ง HOST=127.0.0.1 ให้เข้าได้เฉพาะเครื่องนี้
+function start({ port = process.env.PORT || 3000, host = process.env.HOST, seed = true } = {}) {
+  if (seed) require('./seed').ensureSeed();
   worker.start();
   payments.start();
   version.startAutoUpdate(() => !db.prepare("SELECT 1 FROM job_items WHERE status='running'").get());
   // ตรวจการเชื่อมต่อของทุกช่องอัตโนมัติทุก 6 ชั่วโมง
   setInterval(() => db.prepare('SELECT DISTINCT user_id FROM channels').all().forEach(u => conn.checkChannels(u.user_id).catch(() => {})), 6 * 3600000);
-  app.listen(PORT, () => console.log(`Farm app running on http://localhost:${PORT}`));
+  return new Promise((resolve, reject) => {
+    const srv = app.listen(Number(port), host, () => {
+      const p = srv.address().port;
+      console.log(`Farm app running on http://${host && host !== '0.0.0.0' ? host : 'localhost'}:${p}`);
+      resolve({ server: srv, port: p });
+    });
+    srv.on('error', reject);
+  });
 }
+if (require.main === module) start();
 module.exports = app;
+module.exports.start = start;

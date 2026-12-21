@@ -11,7 +11,10 @@ const PLANS = {
   agency:  { name: 'Agency',  priceTHB: 9900, devices: 200, postsPerMonth: 300000, concurrency: 60, aiCaptions: true },
 };
 
+// แอปบนคอมที่ยังไม่ได้เชื่อมศูนย์สมาชิก (Google Sheet) = เปิดใช้ได้เต็มที่ไว้ทดสอบ
+const UNLOCKED = { id: 0, plan: 'agency', status: 'active', current_period_end: '2099-12-31T00:00:00.000Z', provider: 'unlocked' };
 function activeSubscription(userId) {
+  if (require('./license').mode() === 'unlocked') return UNLOCKED;
   return db.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND status IN ('active','trialing')
                      AND current_period_end > ? ORDER BY id DESC LIMIT 1`).get(userId, new Date().toISOString()) || null;
 }

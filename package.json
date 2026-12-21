@@ -1,9 +1,9 @@
 {
   "name": "farm-channel-app",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "description": "เว็บแอปฟาร์มช่อง TikTok / YouTube / Facebook / Instagram แบบ subscription",
-  "main": "src/server.js",
+  "main": "desktop/main.js",
   "engines": {
     "node": ">=22.5"
   },
@@ -11,9 +11,136 @@
     "start": "node --no-warnings src/server.js",
     "demo": "SIM_SPEED=0.05 node --no-warnings src/server.js",
     "agent": "node agent/agent.js",
-    "build:demo": "node --no-warnings demo/build.js"
+    "build:demo": "node --no-warnings demo/build.js",
+    "app": "electron .",
+    "app:demo": "FARM_DEMO_SEED=1 electron .",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux --publish never",
+    "release": "electron-builder --publish always"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "express": "^4.21.2"
-  }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "FarmHub",
+  "author": {
+    "name": "TESR (Thai Embedded System and Robotics)",
+    "email": "noreply@tesrshop.com"
+  },
+  "homepage": "https://github.com/TESR-Channel/Platform-and-social-farm",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TESR-Channel/Platform-and-social-farm.git"
+  },
+  "build": {
+    "appId": "com.tesr.farmhub",
+    "productName": "FarmHub",
+    "copyright": "© TESR — Thai Embedded System and Robotics",
+    "directories": {
+      "output": "release",
+      "buildResources": "desktop/build"
+    },
+    "files": [
+      "package.json",
+      "src/**/*",
+      "public/**/*",
+      "agent/**/*",
+      "desktop/**/*",
+      "!**/*.map",
+      "!data/**",
+      "!demo/**",
+      "!docs/**",
+      "!scripts/**",
+      "!release/**"
+    ],
+    "asar": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TESR-Channel",
+        "repo": "Platform-and-social-farm",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/build/icon.png",
+      "artifactName": "FarmHub-Setup-${version}-Windows.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "FarmHub",
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.business",
+      "icon": "desktop/build/icon.png",
+      "identity": null,
+      "artifactName": "FarmHub-${version}-Mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "FarmHub ${version}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Office",
+      "icon": "desktop/build/icon.png",
+      "maintainer": "TESR <noreply@tesrshop.com>",
+      "synopsis": "FarmHub by TESR",
+      "artifactName": "FarmHub-${version}-Linux-${arch}.${ext}",
+      "executableName": "farmhub",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "android-sdk-platform-tools-common"
+      ]
+    }
+  },
+  "desktopName": "farmhub.desktop"
 }

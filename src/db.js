@@ -187,6 +187,9 @@ addColumn('jobs', 'params', 'TEXT');
 addColumn('schedules', 'tool', "TEXT NOT NULL DEFAULT 'auto_post_all'");
 addColumn('schedules', 'params', 'TEXT');
 
+// v0.5.0: แอปบนคอม — license key จากศูนย์สมาชิก (Google Sheet)
+addColumn('users', 'license_key', 'TEXT');
+
 // v0.4.0: ลูกค้าแต่ละคนเลือกค่าย AI + ใส่ API key ของตัวเอง (เก็บแบบเข้ารหัส)
 db.exec(`CREATE TABLE IF NOT EXISTS ai_settings (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

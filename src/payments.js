@@ -8,6 +8,7 @@ const path = require('path');
 const { db, now } = require('./db');
 const billing = require('./billing');
 const google = require('./google');
+const license = require('./license');
 
 const SLIP_DIR = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'slips');
 fs.mkdirSync(SLIP_DIR, { recursive: true });
@@ -23,6 +24,8 @@ function price(plan, months) {
 }
 
 function bankInfo() {
+  const b = license.enabled() ? license.info().bank : null; // แอปบนคอม: บัญชีรับเงินมาจากแท็บ Settings ในชีตกลาง
+  if (b) return { bankName: b.bankName, accountName: b.accountName, accountNo: b.accountNo, promptpay: b.promptpay || null, discounts: DISCOUNT };
   return {
     bankName: process.env.BANK_NAME || 'ธนาคาร (ตั้งค่า BANK_NAME)',
     accountName: process.env.BANK_ACCOUNT_NAME || 'ชื่อบัญชี (ตั้งค่า BANK_ACCOUNT_NAME)',
@@ -52,6 +55,12 @@ async function submit(user, { plan, months, transfer_at, note, slip }) {
   fs.writeFileSync(path.join(SLIP_DIR, file), buf);
   db.prepare('UPDATE payments SET slip_file=? WHERE id=?').run(file, id);
 
+  // แอปบนคอม: ส่งสลิปไปศูนย์สมาชิก (Google Drive + Sheet ของ TESR) ถ้าส่งไม่ได้ให้ลูกค้าลองใหม่
+  if (license.enabled()) {
+    try { await license.submitPayment(user, get(id), { buf, name: file, mime: m[1] }); }
+    catch (e) { db.prepare('DELETE FROM payments WHERE id=?').run(id); try { fs.unlinkSync(path.join(SLIP_DIR, file)); } catch {} throw e; }
+    return get(id);
+  }
   // ส่งไป Google Drive + Sheet (ถ้าตั้งค่าไว้) — ล้มเหลวก็ไม่กระทบลูกค้า แอดมินยังตรวจในเว็บได้
   if (google.configured()) {
     try {
@@ -135,6 +144,7 @@ async function tryAutoApprove(id) {
 function slipPath(p) { return p.slip_file ? path.join(SLIP_DIR, p.slip_file) : null; }
 
 function start() {
+  if (license.isDesktop()) return license.start(); // แอปบนคอม: ดึงผลอนุมัติจากศูนย์สมาชิกแทน
   setInterval(() => syncFromSheet().catch(e => console.error('Google sync (read):', e.message)), 60000);
 }
 
