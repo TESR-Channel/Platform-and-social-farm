@@ -1,7 +1,9 @@
 // AI คิดแคปชันแยกตามแพลตฟอร์ม
-// - มี ANTHROPIC_API_KEY -> ใช้ Claude คิดให้ (หลายเวอร์ชัน เพื่อไม่ให้ทุกช่องโพสต์ข้อความซ้ำกันเป๊ะ ซึ่งเสี่ยงโดนมองว่าเป็นสแปม)
-// - ไม่มี key -> ใช้เทมเพลตสำรองในตัว
-const MODEL = process.env.CAPTION_MODEL || 'claude-sonnet-5-5';
+// - ลูกค้าใส่ API key ของตัวเอง (Claude / ChatGPT / Gemini / DeepSeek / อื่นๆ) ในหน้า "ตั้งค่า AI" -> ใช้ค่ายนั้น
+// - ไม่ได้ใส่ แต่เซิร์ฟเวอร์มี key กลาง (env) -> ใช้ key กลาง
+// - ไม่มีเลย -> ใช้เทมเพลตสำรองในตัว
+// คิดหลายเวอร์ชัน เพื่อไม่ให้ทุกช่องโพสต์ข้อความซ้ำกันเป๊ะ ซึ่งเสี่ยงโดนมองว่าเป็นสแปม
+const { resolve, chat } = require('./ai');
 
 const PROMPT = (video, variants) => `คุณคือนักเขียนคอนเทนต์โซเชียลภาษาไทยมืออาชีพ
 เขียนแคปชันสำหรับวิดีโอสั้นนี้ แยกตามแพลตฟอร์ม จำนวน ${variants} เวอร์ชันที่สำนวนต่างกัน
@@ -18,21 +20,12 @@ const PROMPT = (video, variants) => `คุณคือนักเขียน�
 ตอบเป็น JSON array เท่านั้น ยาว ${variants} ตัว แต่ละตัวรูปแบบ:
 {"tiktok":{"caption":"","hashtags":[]},"youtube":{"title":"","description":"","tags":[]},"facebook":{"text":""},"instagram":{"caption":""}}`;
 
-async function generateWithClaude(video, variants) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': process.env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ model: MODEL, max_tokens: 4000, messages: [{ role: 'user', content: PROMPT(video, variants) }] }),
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error?.message || 'AI error');
-  const text = j.content.map(c => c.text || '').join('');
+async function generateWithAi(cfg, video, variants) {
+  const text = await chat(cfg, PROMPT(video, variants));
   const json = text.slice(text.indexOf('['), text.lastIndexOf(']') + 1);
-  return JSON.parse(json);
+  const arr = JSON.parse(json);
+  if (!Array.isArray(arr) || !arr.length) throw new Error('AI ตอบรูปแบบไม่ถูกต้อง');
+  return arr;
 }
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -53,10 +46,11 @@ function generateTemplate(video, variants) {
   });
 }
 
-async function generateCaptions(video, variants = 5) {
-  if (process.env.ANTHROPIC_API_KEY) {
-    try { return { source: 'claude', variants: await generateWithClaude(video, variants) }; }
-    catch (e) { console.error('AI caption failed, fallback to template:', e.message); }
+async function generateCaptions(video, variants = 5, userId = null) {
+  const cfg = resolve(userId);
+  if (cfg) {
+    try { return { source: cfg.provider, model: cfg.model, variants: await generateWithAi(cfg, video, variants) }; }
+    catch (e) { console.error(`AI caption (${cfg.provider}) failed, fallback to template:`, e.message); return { source: 'template', error: e.message, variants: generateTemplate(video, variants) }; }
   }
   return { source: 'template', variants: generateTemplate(video, variants) };
 }

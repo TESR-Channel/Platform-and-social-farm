@@ -12,6 +12,7 @@ const payments = require('./payments');
 const fs = require('fs');
 const remote = require('./remote');
 const { TOOLS } = require('./tools');
+const ai = require('./ai');
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -19,7 +20,7 @@ app.use(express.text({ type: 'text/csv', limit: '20mb' }));
 app.use('/api/agent/frame', express.raw({ type: ['image/*'], limit: '12mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
+const wrap = fn => (req, res) => Promise.resolve().then(() => fn(req, res)).catch(e => res.status(400).json({ error: e.message }));
 const uid = req => req.user.id;
 const token = p => `${p}_${crypto.randomBytes(20).toString('hex')}`;
 
@@ -350,7 +351,7 @@ app.post('/api/agent/check-result', agentAuth, wrap((req, res) => {
   res.json({ ok: true });
 }));
 // ไฟล์ agent เวอร์ชันล่าสุด (agent ดาวน์โหลดไปอัปเดตตัวเอง)
-const AGENT_FILES = ['agent.js', 'version.json', 'flows/tiktok.json', 'flows/youtube.json', 'flows/facebook.json', 'flows/instagram.json'];
+const AGENT_FILES = ['agent.js', 'core.js', 'version.json', 'flows/tiktok.json', 'flows/youtube.json', 'flows/facebook.json', 'flows/instagram.json'];
 app.get('/api/agent/files', agentAuth, (req, res) => res.json(AGENT_FILES));
 app.get('/api/agent/file', agentAuth, (req, res) => {
   if (!AGENT_FILES.includes(req.query.name)) return res.status(404).end();
@@ -412,8 +413,23 @@ app.get('/media/:id', wrap(async (req, res) => {
 app.post('/api/captions/preview', guard, wrap(async (req, res) => {
   const v = db.prepare('SELECT * FROM videos WHERE id=? AND user_id=?').get(Number(req.body.video_id), uid(req));
   if (!v) throw new Error('ไม่พบวิดีโอ');
-  res.json(await generateCaptions(v, Number(req.body.variants) || 3));
+  res.json(await generateCaptions(v, Number(req.body.variants) || 3, uid(req)));
 }));
+
+// ================= ตั้งค่า AI (ลูกค้าเลือกค่าย + ใส่ API key เอง) =================
+// ไม่ต้องจ่ายค่าแพ็กเกจก็ตั้งค่าได้ (requireAuth อย่างเดียว) — key ไม่เคยถูกส่งกลับมาที่หน้าเว็บ
+app.get('/api/ai/providers', (req, res) => res.json(ai.providerList()));
+app.get('/api/ai/settings', requireAuth, (req, res) => res.json(ai.publicSettings(uid(req))));
+app.put('/api/ai/settings', requireAuth, wrap((req, res) => res.json(ai.save(uid(req), req.body))));
+app.post('/api/ai/test', requireAuth, wrap(async (req, res) => res.json(await ai.test(uid(req)))));
+
+// ================= สถานีมือถือบนเว็บ (WebUSB) =================
+// ส่งสมอง agent + ขั้นตอนกดแอปให้หน้าเว็บสถานี (โค้ดชุดเดียวกับโปรแกรม agent บนคอม)
+app.get('/agent/core.js', (req, res) => res.type('application/javascript').sendFile(path.join(__dirname, '..', 'agent', 'core.js')));
+app.get('/api/station/flows', requireAuth, (req, res) => {
+  const dir = path.join(__dirname, '..', 'agent', 'flows');
+  res.json(Object.fromEntries(fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => [f.replace('.json', ''), JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))])));
+});
 
 // ================= เครื่องมือ (Tools) =================
 app.get('/api/tools', (req, res) => res.json(TOOLS));

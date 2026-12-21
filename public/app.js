@@ -106,7 +106,7 @@ function route() {
   clearInterval(timer);
   let page = (location.hash.slice(1).split('?')[0]) || 'dashboard';
   // ยังไม่จ่าย = เข้าได้แค่หน้าชำระเงิน (แอดมินเข้าได้ทุกหน้า)
-  if (ME && !ME.subscription && ME.user.role !== 'admin' && !['billing', 'platforms'].includes(page)) page = 'billing';
+  if (ME && !ME.subscription && ME.user.role !== 'admin' && !['billing', 'platforms', 'manual', 'ai'].includes(page)) page = 'billing';
   document.querySelectorAll('aside nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#${page}`));
   (PAGES[page] || PAGES.dashboard)().catch(e => { $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });
 }
@@ -332,7 +332,7 @@ PAGES.devices = async () => {
           ${stat(g.agent_status)}<span class="small muted">IP ออกเน็ต: ${esc(g.public_ip || '-')}</span><span class="spacer"></span>
           <span class="small">ออนไลน์ ${g.devices_online}/${g.devices} เครื่อง</span>
           ${g.agent_version ? `<span class="small">agent v${esc(g.agent_version)} ${VER && VER.agent !== g.agent_version ? `<button class="small" data-updagent="${g.id}">อัปเดต agent</button>` : '✅'}</span>` : ''}
-          <button class="small" data-setup="${g.id}">วิธีต่อ agent</button></div>
+          <button class="small" data-setup="${g.id}">วิธีต่อมือถือ</button></div>
           ${g.ip_shared ? '<div class="warnbox">⚠️ กลุ่มนี้ออกเน็ตด้วย IP เดียวกับอีกกลุ่ม แปลว่ายังไม่ได้แยกเน็ตจริง เสี่ยงโดนแพลตฟอร์มมองว่าเป็นฟาร์ม</div>' : ''}
           <div class="phones" style="margin-top:12px">${ds.map(d => `<div class="phone ${d.status}" data-dev="${d.id}" title="คลิกเพื่อรีโมท" style="cursor:pointer">
             ${d.status !== 'offline' ? `<img data-frame="${d.id}" class="live">` : ''}
@@ -347,15 +347,16 @@ PAGES.devices = async () => {
     $('#addG').onclick = () => {
       modal(`<h2>เพิ่มกลุ่มเน็ต</h2><form id="gForm"><label>ชื่อกลุ่ม<input name="name" placeholder="กลุ่ม 4" required></label>
         <label>ชื่อ Wi-Fi / ซิมเราเตอร์<input name="network_label" placeholder="WiFi-D (DTAC)"></label><button class="primary">สร้าง</button> <button type="button" onclick="closeModal()">ปิด</button></form>`);
-      $('#gForm').onsubmit = async e => { e.preventDefault(); const r = await api('/api/groups', { method: 'POST', body: formData(e.target) }); setup({ ...formData(e.target), agent_token: r.agent_token }); draw(); };
+      $('#gForm').onsubmit = async e => { e.preventDefault(); const r = await api('/api/groups', { method: 'POST', body: formData(e.target) }); setup({ ...formData(e.target), id: r.id, agent_token: r.agent_token }); draw(); };
     };
   };
-  const setup = g => modal(`<h2>ต่อ agent ของ ${esc(g.name)}</h2>
-    <ol class="steps"><li>เตรียมคอม/มินิพีซี 1 เครื่องต่อ 1 กลุ่ม ให้ต่อ Wi-Fi หรือเราเตอร์ซิมของกลุ่มนี้ (${esc(g.network_label || '')})</li>
-    <li>เสียบมือถือ Android ทั้งกลุ่มผ่าน USB hub (เปิด Developer options + USB debugging) หรือใช้ ADB ผ่าน Wi-Fi วงเดียวกัน</li>
-    <li>ติดตั้ง Node.js 22 และ Android platform-tools (adb) แล้วรันคำสั่ง:</li></ol>
-    <pre>SERVER=${location.origin} AGENT_TOKEN=${esc(g.agent_token)} npm run agent</pre>
-    <p class="small muted">agent จะเชื่อมออกมาหาเว็บเอง (ไม่ต้องเปิดพอร์ต) ส่งภาพหน้าจอมือถือทุก 10 วินาที และรับงานโพสต์ TikTok ของมือถือในกลุ่มนี้</p>
+  const setup = g => modal(`<h2>ต่อมือถือของ ${esc(g.name)}</h2>
+    <p>เสียบมือถือทั้งกลุ่มเข้า <b>USB Hub ที่มีไฟเลี้ยง</b> → ต่อฮับเข้าคอม 1 เครื่อง (มือถือใช้ Wi-Fi/ซิมแค่ออกเน็ต) <a href="#manual?s=usb" onclick="closeModal()">ดูแผนภาพ</a></p>
+    <div class="grid g2"><div class="card"><h3>แบบ A (แนะนำ): สถานีบนเว็บ</h3><p class="small">ไม่ต้องติดตั้งอะไร เปิดเว็บนี้ใน Chrome/Edge บนคอมที่เสียบฮับ</p>
+      <a href="#station" onclick="closeModal();localStorage.setItem('farm_station_group','${g.id || ''}')"><button class="primary">เปิดสถานีมือถือ (USB)</button></a></div>
+    <div class="card"><h3>แบบ B: โปรแกรม agent 24 ชม.</h3><p class="small">ติดตั้ง Node.js 22 + adb แล้วรัน:</p>
+      <pre>SERVER=${location.origin} AGENT_TOKEN=${esc(g.agent_token)} npm run agent</pre></div></div>
+    <p class="small muted">ทั้งสองแบบเชื่อมออกมาหาเว็บเอง (ไม่ต้องเปิดพอร์ต) · รหัสกลุ่มนี้เป็นความลับ อย่าแชร์</p>
     <button onclick="closeModal()">ปิด</button>`);
   await draw(); timer = setInterval(() => { if ($('#modal').classList.contains('hidden')) draw().catch(() => {}); }, 4000);
 };
@@ -508,7 +509,7 @@ PAGES.admin = async () => {
           <img src="${media(`/api/payments/${p.id}/slip`)}" data-zoom="${p.id}" onerror="this.replaceWith(Object.assign(document.createElement('a'),{href:this.src,target:'_blank',textContent:'เปิดสลิป'}))">
           <div><div class="row"><b>#${p.id} · ${esc(p.username)}</b> <span class="small muted">${esc(p.email)}</span> ${pill(PC[p.status], PS[p.status])}</div>
             <div style="font-size:22px;font-weight:700;margin:6px 0">฿${fmt(p.amount)}</div>
-            <div class="small">แพ็กเกจ <b>${esc(plans[p.plan]?.name)}</b> × ${p.months} เดือน · โอนเมื่อ ${fmtTime(p.transfer_at)} · แจ้งเมื่อ ${fmtTime(p.created_at + 'Z')}</div>
+            <div class="small">แพ็กเกจ <b>${esc(plans[p.plan]?.name)}</b> × ${p.months} เดือน · โอนเมื่อ ${fmtTime(p.transfer_at)} · แจ้งเมื่อ ${fmtTime(p.created_at + (String(p.created_at).includes('T') ? '' : 'Z'))}</div>
             <div class="small muted">แพ็กเกจปัจจุบันของลูกค้าหมด ${esc(p.sub_end || '-')} ${p.note ? `· หมายเหตุ: ${esc(p.note)}` : ''}</div>
             ${p.slip_url ? `<a class="small" href="${esc(p.slip_url)}" target="_blank">ดูสลิปใน Google Drive</a>` : ''}
             ${p.status !== 'pending' ? `<div class="small muted">ตรวจโดย ${esc(p.reviewed_by)} ${fmtTime(p.reviewed_at)} ${p.reject_reason ? `· เหตุผล: ${esc(p.reject_reason)}` : ''}</div>` : ''}</div>

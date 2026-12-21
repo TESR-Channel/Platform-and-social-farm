@@ -9,6 +9,7 @@ const { PLATFORMS } = require('../src/platforms');
 const { TOOLS } = require('../src/tools');
 const { PLANS } = require('../src/billing');
 const VERSION = require('../package.json').version;
+const AI_PROVIDERS = require('../src/ai').providerList();
 
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const safe = s => s.replace(/<\/script/gi, '<\\/script');
@@ -19,9 +20,12 @@ html = html.replace('<link rel="stylesheet" href="/style.css">', `<style>\n${rea
 html = html.replace('<p class="hint">ทดลอง: demo / demo1234</p>', '<p class="hint">เดโมออนไลน์ (ข้อมูลจำลอง)<br>ลูกค้า: demo / demo1234 · แอดมิน: admin / admin1234<br>ลูกค้าหมดอายุ: shop2 / shop12345</p>');
 html = html.replace('<input name="username" required>', '<input name="username" value="demo" required>').replace('<input name="password" type="password" required>', '<input name="password" type="password" value="demo1234" required>');
 html = html.replace('<script src="/app.js"></script>', `<div class="demo-ribbon">เดโม · ข้อมูลจำลอง</div>
-<script>window.FARM_DATA = ${safe(JSON.stringify({ PLATFORMS, TOOLS, PLANS, VERSION }))};</script>
+<script>window.FARM_DATA = ${safe(JSON.stringify({ PLATFORMS, TOOLS, PLANS, VERSION, AI_PROVIDERS }))};</script>
 <script>\n${safe(read('demo/mock-api.js'))}\n</script>
-<script>\n${safe(read('public/app.js'))}\n</script>`);
+<script>\n${safe(read('public/app.js'))}\n</script>\n<script>\n${safe(read('public/station.js'))}\n</script>\n<script>\n${safe(read('public/ai.js'))}\n</script>\n<script>\n${safe(read('public/manual.js'))}\n</script>`);
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), html);
+// ไฟล์ประกอบคู่มือ (แผนภาพ + วิดีโอ) วางคู่กับ index.html
+fs.mkdirSync(path.join(__dirname, 'dist', 'manual'), { recursive: true });
+for (const f of fs.readdirSync(path.join(root, 'public', 'manual'))) fs.copyFileSync(path.join(root, 'public', 'manual', f), path.join(__dirname, 'dist', 'manual', f));
 console.log(`demo/dist/index.html (${(html.length / 1024).toFixed(0)} KB) v${VERSION}`);

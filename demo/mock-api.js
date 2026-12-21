@@ -69,6 +69,7 @@
   });
 
   // ---------------- AI แคปชัน (เทมเพลต) ----------------
+  const aiSet = {}; const AI_PROVIDERS = window.FARM_DATA.AI_PROVIDERS || [];
   function captions(v, n) {
     const hooks = ['ของมันต้องมี!', 'ใครยังไม่มี ต้องดู', 'ตัวนี้ดีจริง บอกต่อ', 'ห้ามพลาด!', 'รีวิวจริง ใช้จริง'];
     const ctas = ['กดตะกร้าเลย 🛒', 'จิ้มตะกร้าด้านล่างได้เลย', 'สนใจกดตะกร้าเลยนะ'];
@@ -273,7 +274,20 @@ ${tap}<text x="180" y="632" font-size="10" fill="${fg}" opacity=".5" text-anchor
     ['GET', /^\/api\/videos$/, () => { paid(); return videos.slice().reverse(); }],
     ['POST', /^\/api\/videos$/, b => { paid(); const v = { id: videos.length + 1, ...b, ai_generated: 1, created_at: now() }; videos.push(v); return { id: v.id }; }],
     ['POST', /^\/api\/videos\/import-drive$/, () => { throw new E('เดโมออนไลน์ยังไม่เชื่อม Google Drive (ตัวจริงตั้งค่า GOOGLE_API_KEY แล้วใช้ได้)'); }],
-    ['POST', /^\/api\/captions\/preview$/, b => captions(videos.find(v => v.id === Number(b.video_id)) || videos[0], 1)],
+    ['POST', /^\/api\/captions\/preview$/, b => { const a = aiSet[need().id]; const c = captions(videos.find(v => v.id === Number(b.video_id)) || videos[0], 1);
+      return a?.hasKey ? { ...c, source: a.provider, model: a.model || AI_PROVIDERS.find(p => p.id === a.provider).model } : c; }],
+    // ตั้งค่า AI (เดโม: ไม่เรียก AI จริง และไม่เก็บ key ไว้ที่ไหน)
+    ['GET', /^\/api\/ai\/providers$/, () => AI_PROVIDERS],
+    ['GET', /^\/api\/ai\/settings$/, () => aiSet[need().id] || { provider: 'anthropic', model: '', base_url: '', hasKey: false, keyHint: null, lastTestOk: null, lastTestAt: null, serverFallback: null }],
+    ['PUT', /^\/api\/ai\/settings$/, b => { const u = need(); const cur = aiSet[u.id] || {}; const key = (b.api_key || '').trim();
+      if (b.provider === 'custom' && !/^https?:\/\//.test(b.base_url || '')) throw new E('ค่าย "อื่นๆ" ต้องใส่ Base URL (เช่น https://openrouter.ai/api/v1)', 400);
+      if (key && key.length < 8) throw new E('API key ดูไม่ถูกต้อง', 400);
+      const hasKey = b.clear_key ? false : !!key || !!cur.hasKey;
+      return (aiSet[u.id] = { provider: b.provider, model: b.model || '', base_url: b.base_url || '', hasKey, keyHint: b.clear_key ? null : key ? `…${key.slice(-4)}` : cur.keyHint, lastTestOk: null, lastTestAt: null, serverFallback: null }); }],
+    ['POST', /^\/api\/ai\/test$/, () => { const a = aiSet[need().id]; if (!a?.hasKey) throw new E('ยังไม่ได้ใส่ API key', 400);
+      Object.assign(a, { lastTestOk: true, lastTestAt: new Date().toISOString().slice(0, 19).replace('T', ' ') });
+      return { ok: true, ms: 640, reply: 'พร้อมใช้งาน (เดโม: ไม่ได้เรียก AI จริง)', model: a.model || AI_PROVIDERS.find(p => p.id === a.provider).model }; }],
+    ['GET', /^\/api\/station\/flows$/, () => ({})],
     ['POST', /^\/api\/tools\/(\w+)\/run$/, (b, q, m) => { const u = paid(); const t = TOOLS[m[1]]; if (!t) throw new E('ไม่พบเครื่องมือ');
       if (t.instant) return { instant: true, ...routeCall('POST', '/api/channels/check', { ids: b.platforms ? channels.filter(c => c.user_id === u.id && b.platforms.includes(c.platform)).map(c => c.id) : undefined }) };
       return createJob(u.id, { ...b, tool: m[1] }); }],

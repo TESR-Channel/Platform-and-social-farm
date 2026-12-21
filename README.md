@@ -25,6 +25,16 @@ npm run demo          # เปิด http://localhost:3000
 | วิดีโอ | ดึงทั้งโฟลเดอร์จาก Google Drive |
 | ตารางโพสต์ | ตั้งเวลาประจำวัน ระบบหยิบวิดีโอถัดไปมาโพสต์เอง |
 
+## ใหม่ใน v0.4.0
+- **สถานีมือถือบนเว็บ (USB)** — คอม 1 เครื่อง + USB Hub มีไฟเลี้ยง = 1 กลุ่ม เปิดหน้า `#station` ใน Chrome/Edge (ต้องเป็น https หรือ localhost) กด "+ เพิ่มมือถือ (USB)" แล้ว "เริ่มสถานี" ไม่ต้องติดตั้งอะไร
+  - ข้อจำกัดของเบราว์เซอร์: ใช้ได้เฉพาะ Chrome/Edge บนคอม, ต้องเปิดแท็บค้างไว้, ปิด adb ตัวอื่นก่อน, Windows ต้องมีไดรเวอร์ WinUSB
+  - อยากรัน 24 ชม. โดยไม่เปิดเบราว์เซอร์ ใช้ `npm run agent` ได้เหมือนเดิม (สมองเดียวกัน `agent/core.js`)
+- **ตั้งค่า AI** (`#ai`) — ลูกค้าเลือกค่าย AI + ใส่ API key เอง (Claude / ChatGPT / Gemini / DeepSeek / OpenAI-compatible)
+- **คู่มือบนเว็บ** (`#manual`) — ทีละขั้น + เล่นสาธิตบนหน้าจริง + วิดีโอ (`public/manual/*.mp4`, อัดใหม่ด้วย `scripts/record-manual.js`)
+- แผนภาพระบบ: [docs/system-diagram.svg](docs/system-diagram.svg)
+
+![System Diagram](docs/system-diagram.png)
+
 ## ใหม่ใน v0.3.0
 - **รีโมทหน้าจอบนเว็บ** หน้า "มือถือ & รีโมทหน้าจอ" เห็นจอทุกเครื่อง คลิกเครื่องไหนก็ควบคุมเครื่องนั้น (แตะ ปัด พิมพ์ไทย เปิดแอป ติดตั้ง APK) — ใช้กับ Android อื่นๆ เช่น หุ่นยนต์ได้ ดู [docs/remote-android.md](docs/remote-android.md)
 - **หน้า "เครื่องมือ"** เลือกงาน → รันเลย / ตั้งเวลาครั้งเดียว / ทำซ้ำตามเวลา: Auto Post TikTok, YouTube, Facebook, Instagram, ทุกแพลตฟอร์ม, อุ่นบัญชี, ตรวจการเชื่อมต่อ
@@ -43,7 +53,7 @@ npm run demo          # เปิด http://localhost:3000
 4. ขั้นตอนกดในแอปแต่ละแพลตฟอร์มอยู่ใน `agent/flows/*.json` แก้ได้เมื่อแอปเปลี่ยนหน้าตา
 
 ## ตั้งค่าจริง
-คัดลอก `.env.example` แล้วใส่ ANTHROPIC_API_KEY, GOOGLE_API_KEY/GOOGLE_DRIVE_TOKEN, STRIPE_*
+คัดลอก `.env.example` แล้วใส่ SECRET_KEY, (AI key กลาง ไม่บังคับ), GOOGLE_API_KEY/GOOGLE_DRIVE_TOKEN, STRIPE_*
 ช่องที่ยังไม่ใส่ access token จะอยู่ใน "โหมดจำลอง" (ไม่โพสต์จริง)
 
 ## สิ่งที่ต้องทำต่อก่อนขายจริง

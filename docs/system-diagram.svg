@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" font-family="IBM Plex Sans Thai, Noto Sans Thai, Tahoma, sans-serif">
+<rect width="1200" height="700" fill="#f7f8fb"/>
+<text x="40" y="48" font-size="26" font-weight="700" fill="#1b1f3b">FarmHub · System Diagram (v0.4.0)</text>
+<text x="40" y="76" font-size="15" fill="#5a6078">คอมสั่งงานมือถือผ่านสาย USB · ฮับมีไฟเลี้ยงชาร์จมือถือไปด้วย · มือถือใช้ Wi-Fi/ซิมแค่ออกอินเทอร์เน็ต</text>
+<!-- cloud -->
+<g transform="translate(800,110)"><rect width="360" height="190" rx="16" fill="#fff" stroke="#2f6fed" stroke-width="2.5"/>
+<text x="20" y="34" font-size="19" font-weight="700" fill="#2f6fed">☁ FarmHub บนเว็บ (เซิร์ฟเวอร์)</text>
+<text x="20" y="64" font-size="14" fill="#333">• บัญชีลูกค้า / แพ็กเกจรายเดือน / สลิป</text>
+<text x="20" y="88" font-size="14" fill="#333">• คิวงาน + ETA, ตารางเวลา, สถานะช่อง</text>
+<text x="20" y="112" font-size="14" fill="#333">• AI แคปชัน (Claude/ChatGPT/Gemini/DeepSeek)</text>
+<text x="20" y="136" font-size="14" fill="#333">• YouTube / Facebook / IG ผ่าน API ทางการ</text>
+<text x="20" y="160" font-size="14" fill="#333">• ภาพหน้าจอสด + รีโมท ส่งต่อให้ทุกคนที่ล็อกอิน</text></g>
+<!-- viewers -->
+<g transform="translate(870,400)"><rect width="250" height="86" rx="14" fill="#fff" stroke="#8a56e2" stroke-width="2"/>
+<text x="18" y="34" font-size="16" font-weight="600" fill="#8a56e2">👩‍💻 คุณ / ทีม / แอดมิน</text>
+<text x="18" y="60" font-size="13" fill="#444">เปิดเว็บจากที่ไหนก็ได้ ดูจอ+รีโมท</text></g>
+<path d="M995 400 V300" stroke="#8a56e2" stroke-width="3" fill="none" marker-end="url(#ap)"/>
+<!-- PC -->
+<g transform="translate(60,120)"><rect width="330" height="150" rx="16" fill="#fff" stroke="#1b1f3b" stroke-width="2.5"/>
+<text x="20" y="36" font-size="19" font-weight="700" fill="#1b1f3b">💻 คอมสถานี (1 เครื่อง / 1 กลุ่ม)</text>
+<text x="20" y="66" font-size="14" fill="#333">แบบ A: เปิดหน้า "สถานีมือถือบนเว็บ"</text>
+<text x="38" y="88" font-size="13" fill="#5a6078">ใน Chrome/Edge · ไม่ต้องติดตั้งอะไร (WebUSB)</text>
+<text x="20" y="116" font-size="14" fill="#333">แบบ B: โปรแกรม agent (Node + adb)</text>
+<text x="38" y="138" font-size="13" fill="#5a6078">รันเป็น service 24 ชม. ไม่ต้องเปิดจอ</text></g>
+<!-- https -->
+<path d="M390 175 H800" stroke="#1fa35b" stroke-width="4" fill="none" marker-end="url(#ag)" stroke-dasharray="0"/>
+<text x="430" y="162" font-size="14" fill="#1fa35b" font-weight="600">อินเทอร์เน็ตของคอม (HTTPS ขาออก ไม่ต้องเปิดพอร์ต)</text>
+<text x="430" y="200" font-size="13" fill="#1fa35b">รับงาน · ส่งภาพหน้าจอ · ส่งผลโพสต์</text>
+<!-- usb -->
+<path d="M225 270 V350" stroke="#f08a24" stroke-width="6" fill="none"/>
+<text x="240" y="318" font-size="14" fill="#c4650e" font-weight="600">สาย USB 1 เส้น</text>
+<g transform="translate(110,350)"><rect width="700" height="66" rx="12" fill="#fff4e8" stroke="#f08a24" stroke-width="2.5"/>
+<text x="20" y="30" font-size="18" font-weight="700" fill="#c4650e">🔌 USB Hub มีไฟเลี้ยง (Powered Hub)</text>
+<text x="20" y="54" font-size="13" fill="#8a4a0c">จ่ายไฟชาร์จมือถือทุกเครื่อง + ส่งคำสั่ง ADB · แนะนำ ≥ 2.4A ต่อพอร์ต</text>
+<rect x="-70" y="16" width="56" height="34" rx="6" fill="#fff" stroke="#c4650e" stroke-width="2"/><text x="-63" y="38" font-size="12" fill="#c4650e">⚡ปลั๊ก</text>
+<path d="M-14 33 H0" stroke="#c4650e" stroke-width="3"/></g>
+<g transform="translate(140,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(202,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(264,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(326,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(388,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(450,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(512,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(574,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(636,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g><g transform="translate(698,470)"><rect width="44" height="78" rx="8" fill="#fff" stroke="#334" stroke-width="2"/><rect x="5" y="9" width="34" height="56" rx="3" fill="#dfe7ff"/><circle cx="22" cy="71" r="2.5" fill="#334"/><path d="M22 0 V-54" stroke="#f08a24" stroke-width="3"/></g>
+<text x="140" y="574" font-size="14" fill="#333">📱 มือถือ Android กลุ่มละ ~10 เครื่อง (เปิด USB debugging) — เห็นหน้าจอสด + รีโมทจากเว็บ</text>
+<!-- phone internet -->
+<g transform="translate(60,600)"><rect width="300" height="70" rx="12" fill="#eaf3ff" stroke="#2f6fed" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="16" y="28" font-size="15" font-weight="600" fill="#2f6fed">📶 Wi-Fi / ซิมของกลุ่มนี้</text>
+<text x="16" y="52" font-size="12" fill="#335">มือถือใช้ออกเน็ตเท่านั้น (โพสต์/ดูคลิป)</text></g>
+<path d="M100 600 V510 H138" stroke="#2f6fed" stroke-width="2.5" fill="none" stroke-dasharray="6 4"/>
+<g transform="translate(700,600)"><rect width="470" height="70" rx="12" fill="#fff" stroke="#bbb" stroke-dasharray="6 4"/>
+<text x="16" y="28" font-size="15" font-weight="600" fill="#555">➕ ขยาย: สถานี 2, 3, 4 … (คอม+ฮับ ต่อกลุ่ม)</text>
+<text x="16" y="52" font-size="12" fill="#666">ทุกสถานีรวมอยู่บนหน้าเว็บเดียว · สั่งพร้อมกันหรือทีละกลุ่มได้</text></g>
+<defs><marker id="ag" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1fa35b"/></marker>
+<marker id="ap" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#8a56e2"/></marker></defs>
+</svg>

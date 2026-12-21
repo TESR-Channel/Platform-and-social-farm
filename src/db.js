@@ -187,5 +187,18 @@ addColumn('jobs', 'params', 'TEXT');
 addColumn('schedules', 'tool', "TEXT NOT NULL DEFAULT 'auto_post_all'");
 addColumn('schedules', 'params', 'TEXT');
 
+// v0.4.0: ลูกค้าแต่ละคนเลือกค่าย AI + ใส่ API key ของตัวเอง (เก็บแบบเข้ารหัส)
+db.exec(`CREATE TABLE IF NOT EXISTS ai_settings (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL DEFAULT 'anthropic',
+  model TEXT,
+  base_url TEXT,
+  api_key_enc TEXT,
+  key_hint TEXT,
+  last_test_ok INTEGER,
+  last_test_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);`);
+
 const now = () => new Date().toISOString();
-module.exports = { db, now };
+module.exports = { db, now, DATA_DIR };

@@ -35,7 +35,7 @@ async function createJob(userId, opts) {
   const channels = db.prepare(`SELECT c.*, d.group_id FROM channels c LEFT JOIN devices d ON d.id = c.device_id WHERE ${where.join(' AND ')}`).all(...args);
   if (!channels.length) throw new Error('ไม่มีช่องที่ตรงกับเงื่อนไข');
 
-  const captions = tool.captions ? (opts.captions || await generateCaptions(video, Math.min(10, Math.max(1, opts.variants || 5)))) : null;
+  const captions = tool.captions ? (opts.captions || await generateCaptions(video, Math.min(10, Math.max(1, opts.variants || 5)), userId)) : null;
   const params = {};
   for (const [k, d] of Object.entries(tool.params || {})) params[k] = Math.min(d.max, Math.max(d.min, Number(opts.params?.[k]) || d.default));
   const sched = opts.scheduled_at ? new Date(opts.scheduled_at) : new Date();
