@@ -157,6 +157,8 @@ async function tour(sec, auto) {
     for (let i = 0; i < sec.steps.length && !stop; i++) {
       const s = sec.steps[i];
       if (s.go && !location.hash.startsWith(s.go) && !(auto && s.click && s.el.startsWith('aside'))) { location.hash = s.go; await tsleep(700); }
+      const inNav = s.el.startsWith('aside') && innerWidth <= 1000;
+      if (inNav) { setNav(true); await tsleep(350); }
       const el = await waitEl(s.el);
       bub.querySelector('.tb-n').textContent = `ขั้นที่ ${i + 1}/${sec.steps.length}`;
       bub.querySelector('.tb-t').textContent = s.say + (el ? '' : ' (ส่วนนี้ยังไม่มีข้อมูลในบัญชีของคุณ)');
@@ -179,6 +181,7 @@ async function tour(sec, auto) {
         }
       } else { ring.style.opacity = 0; Object.assign(bub.style, { left: `${innerWidth / 2 - 160}px`, top: '120px' }); if (auto) await tsleep(1800); }
       if (!auto) await new Promise(r => { nextR = r; });
+      if (inNav) setNav(false);
     }
     if (auto && !stop) { bub.querySelector('.tb-t').textContent = 'จบการสาธิต ✓ ลองทำเองได้เลย หรือกด "ทำตามทีละขั้น"'; ring.style.opacity = 0; await new Promise(r => { nextR = r; setTimeout(r, 2500); }); }
   } finally { ov.remove(); window.__tourStop = null; }

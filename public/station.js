@@ -142,5 +142,5 @@ PAGES.station = async () => {
   $('#stStart').onclick = () => (STATION.agent ? stationStop() : stationStart($('#stGroup').value)).catch?.(e => toast(e.message));
   $('#stGroup').onchange = () => { if (STATION.agent) stationStart($('#stGroup').value).catch(e => toast(e.message)); };
   stationReconnectAll().catch(e => slog(e.message));
-  timer = setInterval(stationDraw, 1500);
+  poll(async () => stationDraw(), 1500);
 };

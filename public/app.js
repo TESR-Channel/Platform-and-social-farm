@@ -102,15 +102,25 @@ $('#verBtn').onclick = async () => {
   });
 };
 window.onhashchange = route;
+// เมนูแบบพับบนมือถือ/แท็บเล็ต
+const setNav = open => { document.body.classList.toggle('nav-open', open); $('#navToggle')?.setAttribute('aria-expanded', open); };
+$('#navToggle').onclick = () => setNav(!document.body.classList.contains('nav-open'));
+$('#navShade').onclick = () => setNav(false);
+// รีเฟรชข้อมูลของหน้าปัจจุบันเป็นระยะ (หยุดเองเมื่อเปลี่ยนหน้า กันหน้าเก่ามาทับหน้าใหม่)
+let RID = 0;
+function poll(fn, ms, id = RID) { if (id !== RID) return; clearInterval(timer); timer = setInterval(() => { if (id !== RID) return; Promise.resolve(fn()).catch(() => {}); }, ms); }
 function route() {
-  clearInterval(timer);
+  clearInterval(timer); setNav(false); RID++;
   let page = (location.hash.slice(1).split('?')[0]) || 'dashboard';
   // ยังไม่จ่าย = เข้าได้แค่หน้าชำระเงิน (แอดมินเข้าได้ทุกหน้า)
   if (ME && !ME.subscription && ME.user.role !== 'admin' && !['billing', 'platforms', 'manual', 'ai'].includes(page)) page = 'billing';
   document.querySelectorAll('aside nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === `#${page}`));
-  (PAGES[page] || PAGES.dashboard)().catch(e => { $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });
+  const id = RID;
+  (PAGES[page] || PAGES.dashboard)().catch(e => { if (id === RID) $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; });
 }
 const view = html => { $('#view').innerHTML = html; };
+// หน้าเก่าที่ยังโหลดข้อมูลค้างอยู่ จะไม่วาดทับหน้าใหม่
+const stale = id => id !== RID;
 const modal = html => { clearInterval(window.__mt); $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); };
 $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 const closeModal = () => { $('#modal').classList.add('hidden'); clearInterval(window.__mt); };
@@ -166,8 +176,10 @@ async function openJob(id, status = '') {
 const PAGES = {};
 
 PAGES.dashboard = async () => {
+  const rid = RID;
   const draw = async () => {
     const [stats, jobs, groups, me, cs] = await Promise.all([api('/api/channels/stats'), api('/api/jobs'), api('/api/groups'), api('/api/me'), api('/api/channels/connection')]);
+    if (stale(rid)) return;
     const active = jobs.filter(j => ['running', 'scheduled'].includes(j.status));
     const total = stats.byPlatform.reduce((a, b) => a + b.c, 0);
     const devOn = groups.reduce((a, g) => a + g.devices_online, 0), devAll = groups.reduce((a, g) => a + g.devices, 0);
@@ -183,15 +195,16 @@ PAGES.dashboard = async () => {
         ${active.length ? active.map(jobCard).join('') : '<p class="muted">ยังไม่มีงานที่กำลังทำ</p>'}</div>`);
     bindJobs();
   };
-  await draw(); timer = setInterval(() => draw().catch(() => {}), 2000);
+  await draw(); poll(draw, 2000, rid);
 };
 
 PAGES.jobs = async () => {
   view(`<h1>งานที่สั่ง & ความคืบหน้า</h1><p class="sub">ทุกงานจากหน้า "เครื่องมือ" และตารางเวลา · ความคืบหน้าและเวลาที่เหลืออัปเดตทุก 2 วินาที</p>
     <div class="row" style="margin-bottom:14px"><a href="#tools"><button class="primary">+ สั่งงานใหม่ (เลือกเครื่องมือ)</button></a></div>
     <div class="card"><div id="jobList"></div></div>`);
-  const drawList = async () => { const jobs = await api('/api/jobs'); $('#jobList').innerHTML = jobs.length ? jobs.map(jobCard).join('') : '<p class="muted">ยังไม่มีงาน</p>'; bindJobs(); };
-  await drawList(); timer = setInterval(() => drawList().catch(() => {}), 2000);
+  const rid = RID;
+  const drawList = async () => { const jobs = await api('/api/jobs'); if (stale(rid)) return; $('#jobList').innerHTML = jobs.length ? jobs.map(jobCard).join('') : '<p class="muted">ยังไม่มีงาน</p>'; bindJobs(); };
+  await drawList(); poll(drawList, 2000, rid);
 };
 
 PAGES.tools = async () => {
@@ -321,8 +334,10 @@ youtube,ช่อง YT ใหม่,@ytnew,ฟาร์ม แกดเจ็�
 };
 
 PAGES.devices = async () => {
+  const rid = RID;
   const draw = async () => {
     const [groups, devs] = await Promise.all([api('/api/groups'), api('/api/devices')]);
+    if (stale(rid)) return;
     view(`<h1>มือถือ & รีโมทหน้าจอ</h1>
       <p class="sub">เห็นหน้าจอมือถือทุกเครื่องสดบนเว็บ <b>คลิกเครื่องไหนก็รีโมทเครื่องนั้นได้เลย</b> (แตะ ปัด พิมพ์ เปิดแอป ติดตั้งแอป) · แยกมือถือเป็นกลุ่มตาม Wi-Fi/เราเตอร์ (เช่น 10 เครื่องต่อ 1 วง) แต่ละกลุ่มมีโปรแกรม agent 1 ตัวที่ต่อเน็ตวงนั้น แล้วส่งข้อมูลกลับมาที่เว็บนี้เอง ทุกกลุ่มจึงเห็นรวมกันหน้าเดียว ไม่ต้องสลับ Wi-Fi</p>
       <div class="row" style="margin-bottom:14px"><button class="primary" id="addG">+ เพิ่มกลุ่มเน็ต</button></div>
@@ -358,7 +373,7 @@ PAGES.devices = async () => {
       <pre>SERVER=${location.origin} AGENT_TOKEN=${esc(g.agent_token)} npm run agent</pre></div></div>
     <p class="small muted">ทั้งสองแบบเชื่อมออกมาหาเว็บเอง (ไม่ต้องเปิดพอร์ต) · รหัสกลุ่มนี้เป็นความลับ อย่าแชร์</p>
     <button onclick="closeModal()">ปิด</button>`);
-  await draw(); timer = setInterval(() => { if ($('#modal').classList.contains('hidden')) draw().catch(() => {}); }, 4000);
+  await draw(); poll(() => ($('#modal').classList.contains('hidden') ? draw() : Promise.resolve()), 4000, rid);
 };
 
 // ---------- รีโมทหน้าจอเครื่องเดียว (ใช้กับอุปกรณ์ Android ได้ทุกแบบ) ----------
