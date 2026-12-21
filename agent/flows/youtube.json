@@ -1,0 +1,62 @@
+{
+  "package": "com.google.android.youtube",
+  "profile": [
+    "You",
+    "คุณ"
+  ],
+  "switchAccount": [
+    [
+      "You",
+      "คุณ"
+    ],
+    [
+      "~Switch account",
+      "~สลับบัญชี"
+    ],
+    [
+      "{handle}"
+    ]
+  ],
+  "upload": [
+    {
+      "find": [
+        "Create",
+        "สร้าง"
+      ]
+    },
+    {
+      "find": [
+        "Upload a video",
+        "อัปโหลดวิดีโอ",
+        "~Upload"
+      ]
+    },
+    {
+      "find": [
+        "~FarmHub",
+        "~00:"
+      ]
+    },
+    {
+      "find": [
+        "Next",
+        "ถัดไป"
+      ]
+    },
+    {
+      "type": "caption",
+      "find": [
+        "~Caption",
+        "~Title",
+        "~ชื่อ"
+      ]
+    },
+    {
+      "find": [
+        "Upload",
+        "อัปโหลด",
+        "Upload Short"
+      ]
+    }
+  ]
+}

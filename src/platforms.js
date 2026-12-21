@@ -60,9 +60,11 @@ const PLATFORMS = {
 };
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const simulated = ch => process.env.SIMULATE === '1' || !ch.access_token;
+// token ที่ขึ้นต้นด้วย demo/expired ใช้ในข้อมูลเดโม
+const simulated = ch => process.env.SIMULATE === '1' || !ch.access_token || /^(demo|expired)/.test(ch.access_token);
 
-async function simulate(platform) {
+async function simulate(platform, ch) {
+  if (ch && /^expired/.test(ch.access_token || '')) throw new Error('โทเคนหมดอายุ กรุณาเชื่อมบัญชีใหม่');
   const base = PLATFORMS[platform].avgSeconds * 1000 * (Number(process.env.SIM_SPEED) || 0.05);
   await sleep(base * (0.6 + Math.random() * 0.8));
   if (Math.random() < 0.03) throw new Error('จำลอง: เครือข่ายขัดข้อง (จะลองใหม่อัตโนมัติ)');
@@ -126,7 +128,7 @@ async function postInstagram(ch, video, cap, publicUrl) {
 
 // เรียกโดย worker สำหรับช่องที่ใช้ API
 async function postViaApi(ch, video, captions, publicUrl) {
-  if (simulated(ch)) return simulate(ch.platform);
+  if (simulated(ch)) return simulate(ch.platform, ch);
   if (ch.platform === 'youtube') return postYouTube(ch, video, captions.youtube);
   if (ch.platform === 'facebook') return postFacebook(ch, video, captions.facebook, publicUrl);
   if (ch.platform === 'instagram') return postInstagram(ch, video, captions.instagram, publicUrl);

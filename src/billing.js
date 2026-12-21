@@ -1,7 +1,8 @@
 // ระบบแพ็กเกจรายเดือน
 // - ทุกแพ็กเกจ "ช่องไม่จำกัด" ตามที่ต้องการ แต่ต่างกันที่จำนวนมือถือ, จำนวนโพสต์ต่อเดือน, จำนวนงานที่รันพร้อมกัน
-// - โหมด mock: กดชำระแล้วเปิดใช้ทันที (ไว้ทดสอบ)
-// - โหมด stripe: ตั้ง STRIPE_SECRET_KEY + STRIPE_PRICE_* แล้วจะสร้างหน้า Checkout จริง (รองรับบัตร/PromptPay)
+// - ตอนนี้: ลูกค้าโอนเงิน + แนบสลิป -> แอดมินตรวจแล้วกดอนุมัติ (ดู payments.js)
+// - อนาคต: ตัดบัตรอัตโนมัติผ่าน Stripe (ตั้ง STRIPE_SECRET_KEY + STRIPE_PRICE_*) หรือตรวจสลิปอัตโนมัติ
+// - ต้องจ่ายก่อนจึงใช้งานได้ (ตั้ง TRIAL_DAYS ถ้าอยากให้ทดลองใช้ฟรี)
 const { db } = require('./db');
 
 const PLANS = {
@@ -10,23 +11,34 @@ const PLANS = {
   agency:  { name: 'Agency',  priceTHB: 9900, devices: 200, postsPerMonth: 300000, concurrency: 60, aiCaptions: true },
 };
 
+// แอปบนคอมที่ยังไม่ได้เชื่อมศูนย์สมาชิก (Google Sheet) = เปิดใช้ได้เต็มที่ไว้ทดสอบ
+const UNLOCKED = { id: 0, plan: 'agency', status: 'active', current_period_end: '2099-12-31T00:00:00.000Z', provider: 'unlocked' };
 function activeSubscription(userId) {
+  if (require('./license').mode() === 'unlocked') return UNLOCKED;
   return db.prepare(`SELECT * FROM subscriptions WHERE user_id = ? AND status IN ('active','trialing')
                      AND current_period_end > ? ORDER BY id DESC LIMIT 1`).get(userId, new Date().toISOString()) || null;
 }
 
 function startTrial(userId) {
-  const end = new Date(Date.now() + 7 * 864e5).toISOString();
+  const days = Number(process.env.TRIAL_DAYS || 0);
+  if (!days) return;
+  const end = new Date(Date.now() + days * 864e5).toISOString();
   db.prepare(`INSERT INTO subscriptions (user_id, plan, status, current_period_end) VALUES (?, 'starter', 'trialing', ?)`).run(userId, end);
 }
 
-function activate(userId, plan, provider = 'mock', ref = null) {
+// ต่ออายุ: ถ้ายังไม่หมด ต่อจากวันหมดเดิม ถ้าหมดแล้ว นับจากวันนี้
+function activate(userId, plan, provider = 'manual', ref = null, months = 1) {
   const cur = activeSubscription(userId);
   const base = cur && cur.status === 'active' ? new Date(cur.current_period_end).getTime() : Date.now();
-  const end = new Date(base + 30 * 864e5).toISOString();
+  const end = new Date(base + 30 * 864e5 * months).toISOString();
   db.prepare(`UPDATE subscriptions SET status = 'canceled' WHERE user_id = ? AND status IN ('active','trialing')`).run(userId);
   db.prepare(`INSERT INTO subscriptions (user_id, plan, status, current_period_end, provider, provider_ref) VALUES (?,?,?,?,?,?)`)
     .run(userId, plan, 'active', end, provider, ref);
+}
+
+// สถานะล่าสุด (รวมที่หมดอายุแล้ว) ไว้โชว์ข้อความเตือน
+function latestSubscription(userId) {
+  return db.prepare('SELECT * FROM subscriptions WHERE user_id=? ORDER BY id DESC LIMIT 1').get(userId) || null;
 }
 
 async function createCheckout(user, plan, origin) {
@@ -60,4 +72,4 @@ function usage(userId) {
   return { posts, devices, channels };
 }
 
-module.exports = { PLANS, activeSubscription, startTrial, activate, createCheckout, usage };
+module.exports = { PLANS, latestSubscription, activeSubscription, startTrial, activate, createCheckout, usage };

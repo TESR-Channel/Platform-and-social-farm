@@ -3,15 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FarmHub — ฟาร์มช่องอัตโนมัติ</title>
+<title>FarmHub by TESR — ฟาร์มช่องอัตโนมัติ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" href="brand/favicon.png">
+<link rel="apple-touch-icon" href="brand/apple-touch-icon.png">
+<meta name="theme-color" content="#0B0B0D">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div id="auth" class="auth hidden">
   <div class="auth-card">
-    <div class="brand big">Farm<span>Hub</span></div>
+    <video class="auth-logo" src="brand/tesr-logo-spin.webm" poster="brand/tesr-logo.png" autoplay loop muted playsinline></video>
+    <div class="brand big"><div>Farm<span>Hub</span></div></div>
+    <p style="text-align:center;margin:2px 0 0;letter-spacing:1px;font-size:11px;color:#8B0000;font-weight:600;font-family:'Chakra Petch',sans-serif">BY TESR · THAI EMBEDDED SYSTEM AND ROBOTICS</p>
     <p class="muted">ระบบฟาร์มช่อง TikTok · YouTube · Facebook · Instagram</p>
     <div class="tabs"><button data-auth="login" class="active">เข้าสู่ระบบ</button><button data-auth="signup">สมัครสมาชิก</button></div>
     <form id="loginForm">
@@ -24,7 +29,7 @@
       <label>อีเมล<input name="email" type="email" required></label>
       <label>ชื่อผู้ใช้<input name="username" required></label>
       <label>รหัสผ่าน (8 ตัวขึ้นไป)<input name="password" type="password" minlength="8" required></label>
-      <button class="primary">สมัคร + ทดลองใช้ฟรี 7 วัน</button>
+      <button class="primary">สมัครสมาชิก</button>
     </form>
     <p id="authErr" class="err"></p>
   </div>
@@ -32,27 +37,38 @@
 
 <div id="app" class="layout hidden">
   <aside>
-    <div class="brand">Farm<span>Hub</span></div>
+    <div class="brand"><img class="logo" src="brand/tesr-logo.png" alt="TESR"><div>Farm<span>Hub</span><span class="by">BY TESR</span></div> <button id="verBtn" class="ver" title="เวอร์ชันโปรแกรม">v-</button><button id="navToggle" class="nav-toggle" aria-label="เมนู" aria-expanded="false"><i></i><i></i><i></i></button></div>
+    <div class="drawer">
     <nav>
       <a href="#dashboard">ภาพรวม</a>
-      <a href="#jobs">งานโพสต์</a>
+      <a href="#tools">เครื่องมือ (สั่งงาน)</a>
+      <a href="#jobs">งานที่สั่ง & ความคืบหน้า</a>
       <a href="#channels">ช่องทั้งหมด</a>
-      <a href="#devices">มือถือ & กลุ่มเน็ต</a>
+      <a href="#devices">มือถือ & รีโมทหน้าจอ</a>
+      <a href="#station">สถานีมือถือ (USB)</a>
       <a href="#videos">วิดีโอ</a>
-      <a href="#schedules">ตารางโพสต์อัตโนมัติ</a>
+      <a href="#schedules">ตารางเวลาอัตโนมัติ</a>
       <a href="#platforms">วิธีทำแต่ละแพลตฟอร์ม</a>
+      <a href="#ai">ตั้งค่า AI</a>
       <a href="#billing">แพ็กเกจ & ชำระเงิน</a>
-      <a href="#admin" id="adminLink" class="hidden">แอดมิน</a>
+      <a href="#manual">📖 คู่มือการใช้งาน</a>
+      <a href="#admin" id="adminLink" class="hidden">หลังบ้าน (แอดมิน)</a>
     </nav>
     <div class="me">
       <div id="meName"></div>
       <div id="mePlan" class="muted small"></div>
       <button id="logout" class="ghost small">ออกจากระบบ</button>
     </div>
+    <div class="tesr-foot">Made by <b>TESR</b><br><a href="https://tesrshop.com" target="_blank" rel="noopener">tesrshop.com</a> · <a href="https://tesracademy.com" target="_blank" rel="noopener">tesracademy.com</a></div>
+    </div>
   </aside>
-  <main id="view"></main>
+  <div id="navShade" class="nav-shade"></div>
+  <main><div id="banner"></div><div id="view"></div></main>
 </div>
 <div id="modal" class="modal hidden"><div class="modal-card" id="modalBody"></div></div>
 <script src="/app.js"></script>
+<script src="/station.js"></script>
+<script src="/ai.js"></script>
+<script src="/manual.js"></script>
 </body>
 </html>

@@ -4,6 +4,8 @@ const { db, now } = require('./db');
 const { PLATFORMS, postViaApi, simulate } = require('./platforms');
 const { generateCaptions } = require('./captions');
 const { activeSubscription, PLANS } = require('./billing');
+const conn = require('./connection');
+const { TOOLS, estimateSeconds } = require('./tools');
 
 const MAX_ATTEMPTS = 3;
 const running = new Map(); // userId -> จำนวน api item ที่กำลังรัน
@@ -11,18 +13,31 @@ const PUBLIC_URL = () => process.env.PUBLIC_URL || `http://localhost:${process.e
 
 // ---------- สร้างงาน ----------
 async function createJob(userId, opts) {
-  const video = db.prepare('SELECT * FROM videos WHERE id = ? AND user_id = ?').get(opts.video_id, userId);
-  if (!video) throw new Error('ไม่พบวิดีโอ');
+  const toolId = opts.tool || 'auto_post_all';
+  const tool = TOOLS[toolId];
+  if (!tool || tool.instant) throw new Error('เครื่องมือนี้สร้างเป็นงานคิวไม่ได้');
+  const video = tool.needsVideo ? db.prepare('SELECT * FROM videos WHERE id = ? AND user_id = ?').get(opts.video_id, userId) : null;
+  if (tool.needsVideo && !video) throw new Error('กรุณาเลือกวิดีโอ');
 
   const where = ['c.user_id = ?', "c.status = 'active'"]; const args = [userId];
-  if (opts.platforms?.length) { where.push(`c.platform IN (${opts.platforms.map(() => '?').join(',')})`); args.push(...opts.platforms); }
+  const plats = (opts.platforms?.length ? opts.platforms.filter(p => tool.platforms.includes(p)) : tool.platforms);
+  if (!plats.length) throw new Error('แพลตฟอร์มที่เลือกใช้กับเครื่องมือนี้ไม่ได้');
+  where.push(`c.platform IN (${plats.map(() => '?').join(',')})`); args.push(...plats);
+  if (tool.deviceOnly) where.push("c.method = 'device'");
   if (opts.grps?.length) { where.push(`c.grp IN (${opts.grps.map(() => '?').join(',')})`); args.push(...opts.grps); }
-  if (opts.network_group_ids?.length) { where.push(`d.group_id IN (${opts.network_group_ids.map(() => '?').join(',')})`); args.push(...opts.network_group_ids.map(Number)); }
+  // กรองกลุ่มเน็ตมีผลเฉพาะช่องที่ใช้มือถือ ช่อง API ยังอยู่
+  if (opts.network_group_ids?.length) { where.push(`(c.method = 'api' OR d.group_id IN (${opts.network_group_ids.map(() => '?').join(',')}))`); args.push(...opts.network_group_ids.map(Number)); }
+  // ข้ามช่องที่รู้แล้วว่าเชื่อมต่อไม่ได้ (โทเคนหมดอายุ, มือถือออฟไลน์, ไม่ได้ล็อกอิน ฯลฯ)
+  if (opts.skip_unconnected) where.push(`(${conn.EFFECTIVE_SQL}) NOT IN (${conn.BAD.map(x => `'${x}'`).join(',')})`);
   if (opts.channel_ids?.length) { where.push(`c.id IN (${opts.channel_ids.map(() => '?').join(',')})`); args.push(...opts.channel_ids.map(Number)); }
+  const skipped = opts.skip_unconnected ? db.prepare(`SELECT COUNT(*) n FROM channels c LEFT JOIN devices d ON d.id=c.device_id
+    WHERE c.user_id=? AND (${conn.EFFECTIVE_SQL}) IN (${conn.BAD.map(x => `'${x}'`).join(',')})`).get(userId).n : 0;
   const channels = db.prepare(`SELECT c.*, d.group_id FROM channels c LEFT JOIN devices d ON d.id = c.device_id WHERE ${where.join(' AND ')}`).all(...args);
   if (!channels.length) throw new Error('ไม่มีช่องที่ตรงกับเงื่อนไข');
 
-  const captions = opts.captions || await generateCaptions(video, Math.min(10, Math.max(1, opts.variants || 5)));
+  const captions = tool.captions ? (opts.captions || await generateCaptions(video, Math.min(10, Math.max(1, opts.variants || 5)), userId)) : null;
+  const params = {};
+  for (const [k, d] of Object.entries(tool.params || {})) params[k] = Math.min(d.max, Math.max(d.min, Number(opts.params?.[k]) || d.default));
   const sched = opts.scheduled_at ? new Date(opts.scheduled_at) : new Date();
   const spreadMs = (Number(opts.spread_minutes) || 0) * 60000;
   const mode = opts.group_mode === 'sequential' ? 'sequential' : 'parallel';
@@ -33,19 +48,20 @@ async function createJob(userId, opts) {
 
   db.exec('BEGIN');
   try {
-    const job = db.prepare(`INSERT INTO jobs (user_id, name, video_id, scheduled_at, spread_minutes, group_mode, captions) VALUES (?,?,?,?,?,?,?)`)
-      .run(userId, opts.name || video.title, video.id, sched.toISOString(), opts.spread_minutes || 0, mode, JSON.stringify(captions));
+    const job = db.prepare(`INSERT INTO jobs (user_id, name, video_id, scheduled_at, spread_minutes, group_mode, captions, tool, params) VALUES (?,?,?,?,?,?,?,?,?)`)
+      .run(userId, opts.name || `${tool.label}${video ? ` · ${video.title}` : ''}`, video?.id ?? null, sched.toISOString(), opts.spread_minutes || 0, mode,
+        captions ? JSON.stringify(captions) : null, toolId, JSON.stringify(params));
     const jobId = Number(job.lastInsertRowid);
     const ins = db.prepare(`INSERT INTO job_items (job_id, channel_id, platform, device_id, group_id, wave, not_before, status, error) VALUES (?,?,?,?,?,?,?,?,?)`);
     for (const c of channels) {
       const nb = new Date(sched.getTime() + Math.random() * spreadMs).toISOString();
       const needsDevice = c.method === 'device';
       const bad = needsDevice && !c.device_id;
-      ins.run(jobId, c.id, c.platform, c.device_id, c.group_id, waveOf(c.group_id), nb,
+      ins.run(jobId, c.id, c.platform, needsDevice ? c.device_id : null, needsDevice ? c.group_id : null, needsDevice ? waveOf(c.group_id) : 0, nb,
         bad ? 'failed' : 'pending', bad ? 'ช่องนี้ยังไม่ได้ผูกมือถือ' : null);
     }
     db.exec('COMMIT');
-    return { id: jobId, items: channels.length, captionSource: captions.source };
+    return { id: jobId, items: channels.length, skipped, captionSource: captions?.source || null };
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
@@ -68,13 +84,14 @@ function claimForDevice(deviceId) {
 function payloadFor(item) {
   const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(item.job_id);
   const ch = db.prepare('SELECT * FROM channels WHERE id = ?').get(item.channel_id);
-  const video = db.prepare('SELECT * FROM videos WHERE id = ?').get(job.video_id);
-  const caps = JSON.parse(job.captions);
-  const variant = caps.variants[item.id % caps.variants.length];
+  const video = job.video_id ? db.prepare('SELECT * FROM videos WHERE id = ?').get(job.video_id) : null;
+  const caps = job.captions ? JSON.parse(job.captions) : null;
+  const variant = caps ? caps.variants[item.id % caps.variants.length] : null;
   return {
-    itemId: item.id, platform: item.platform, channel: { id: ch.id, name: ch.name, handle: ch.handle, affiliate: !!ch.affiliate_enabled },
-    video: { id: video.id, title: video.title, downloadUrl: `${PUBLIC_URL()}/media/${video.id}`, aiGenerated: !!video.ai_generated, productUrl: video.product_url },
-    caption: variant[item.platform],
+    itemId: item.id, tool: job.tool, params: JSON.parse(job.params || '{}'), platform: item.platform,
+    channel: { id: ch.id, name: ch.name, handle: ch.handle, affiliate: !!ch.affiliate_enabled },
+    video: video ? { id: video.id, title: video.title, downloadUrl: `${PUBLIC_URL()}/media/${video.id}`, aiGenerated: !!video.ai_generated, productUrl: video.product_url } : null,
+    caption: variant ? variant[item.platform] : null,
   };
 }
 
@@ -106,8 +123,9 @@ function progress(jobId) {
   // ความเร็วจริงที่วัดได้จากงานนี้ ถ้ายังไม่มีใช้ค่าเฉลี่ยของแพลตฟอร์ม
   const avgOf = (cond, fallback) => db.prepare(`SELECT AVG(duration_ms) a FROM job_items WHERE job_id = ? AND status='done' AND ${cond}`).get(jobId).a || fallback;
   const simF = Number(process.env.SIM_SPEED) || 1;
+  const params = JSON.parse(job.params || '{}');
   const avgApi = avgOf('device_id IS NULL', 25000 * simF);
-  const avgDev = avgOf('device_id IS NOT NULL', 90000 * simF);
+  const avgDev = avgOf('device_id IS NOT NULL', estimateSeconds(job.tool, 'tiktok', 'device', params) * 1000 * simF);
 
   const sub = activeSubscription(job.user_id);
   const conc = PLANS[sub?.plan || 'starter'].concurrency;
@@ -138,7 +156,7 @@ function progress(jobId) {
                               FROM job_items i JOIN network_groups g ON g.id = i.group_id WHERE i.job_id=? GROUP BY g.id ORDER BY i.wave`).all(jobId);
 
   return {
-    id: job.id, name: job.name, status: job.status, mode: job.group_mode, scheduled_at: job.scheduled_at,
+    id: job.id, name: job.name, tool: job.tool, toolLabel: TOOLS[job.tool]?.label, toolIcon: TOOLS[job.tool]?.icon, status: job.status, mode: job.group_mode, scheduled_at: job.scheduled_at,
     total, ...counts, percent: total ? Math.round((finished / total) * 1000) / 10 : 0,
     etaSeconds: Math.round(etaMs / 1000), currentGroup, byPlatform, byGroup,
   };
@@ -151,7 +169,7 @@ async function runApiItem(item, userId) {
     const job = db.prepare('SELECT * FROM jobs WHERE id=?').get(item.job_id);
     const ch = db.prepare('SELECT * FROM channels WHERE id=?').get(item.channel_id);
     const video = db.prepare('SELECT * FROM videos WHERE id=?').get(job.video_id);
-    const caps = JSON.parse(job.captions);
+    const caps = JSON.parse(job.captions || '{"variants":[{}]}');
     const variant = caps.variants[item.id % caps.variants.length];
     const res = await postViaApi(ch, video, variant, `${PUBLIC_URL()}/media/${video.id}`);
     finishItem(item.id, true, res);
@@ -162,9 +180,15 @@ async function runApiItem(item, userId) {
 async function runSimulatedDevice(deviceId) {
   const p = claimForDevice(deviceId);
   if (!p) return;
-  try { finishItem(p.itemId, true, await simulate(p.platform)); }
+  simState.set(deviceId, { app: p.platform, action: p.tool === 'warmup' ? 'กำลังดูฟีด' : 'กำลังโพสต์', channel: p.channel.name });
+  try {
+    if (p.tool === 'warmup') { await new Promise(r => setTimeout(r, p.params.minutes * 60000 * (Number(process.env.SIM_SPEED) || 0.05))); finishItem(p.itemId, true, { watched: true }); }
+    else finishItem(p.itemId, true, await simulate(p.platform));
+  }
   catch (e) { finishItem(p.itemId, false, null, e.message); }
+  finally { simState.set(deviceId, { app: p.platform, action: 'ว่าง' }); }
 }
+const simState = new Map();   // หน้าจอจำลองของมือถือเดโม
 
 const simBusy = new Set();
 function tick() {
@@ -189,11 +213,18 @@ function tick() {
 
   // กลุ่มเน็ตจำลอง (สำหรับเดโม) — ทำตัวเหมือน agent จริง
   const sims = db.prepare("SELECT d.id FROM devices d JOIN network_groups g ON g.id=d.group_id WHERE g.agent_token LIKE 'sim_%'").all();
-  db.prepare("UPDATE network_groups SET agent_status='online', last_seen=? WHERE agent_token LIKE 'sim_%'").run(t);
+  db.prepare("UPDATE network_groups SET agent_status='online', last_seen=?, agent_version=? WHERE agent_token LIKE 'sim_%'").run(t, require('./version').agentVersion());
   for (const { id } of sims) {
     if (simBusy.has(id)) continue;
     simBusy.add(id);
     runSimulatedDevice(id).finally(() => simBusy.delete(id));
+  }
+
+  // กลุ่มจำลอง: ตอบผลเช็กล็อกอิน TikTok (เดโม: บางช่องจะ "ไม่ได้ล็อกอิน")
+  for (const c of db.prepare(`SELECT c.id FROM channels c JOIN devices d ON d.id=c.device_id JOIN network_groups g ON g.id=d.group_id
+                              WHERE c.conn_status='checking' AND g.agent_token LIKE 'sim_%'`).all()) {
+    if (c.id % 37 === 0) conn.setStatus(c.id, 'not_logged_in', 'เปิดแอปแล้วไม่พบบัญชีนี้ในมือถือ');
+    else conn.setStatus(c.id, 'ok');
   }
 
   // agent จริงที่ไม่ส่งสัญญาณเกิน 60 วิ = ออฟไลน์
@@ -212,4 +243,4 @@ function start() {
   setInterval(() => { try { tick(); } catch (e) { console.error('worker', e); } }, 1000);
 }
 
-module.exports = { start, createJob, progress, claimForDevice, finishItem, PLATFORMS };
+module.exports = { start, createJob, progress, claimForDevice, finishItem, PLATFORMS, simState };

@@ -1,0 +1,52 @@
+# สร้างตัวติดตั้ง FarmHub ทั้ง 3 ระบบ แล้วอัปขึ้นหน้า GitHub Releases
+# ออกเวอร์ชันใหม่: แก้ "version" ใน package.json -> commit -> git tag v0.5.0 -> git push origin v0.5.0
+# (หรือกด Run workflow ในแท็บ Actions)  แอปที่ลงไว้แล้วจะเห็นเวอร์ชันใหม่และอัปเดตเอง
+name: Build installers
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  # สร้างหน้า Release รอไว้ก่อน (กันเครื่อง build 3 ตัวสร้างซ้อนกัน)
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          awk -v v="## ${TAG#v}" 'index($0,v)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --title "FarmHub $TAG" --notes-file notes.md
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+          - os: macos-latest
+            target: --mac
+          - os: ubuntu-latest
+            target: --linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build + publish to GitHub Releases
+        run: npx electron-builder ${{ matrix.target }} --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
