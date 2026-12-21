@@ -106,6 +106,8 @@ pre{padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 @media(max-width:900px){.remote{grid-template-columns:1fr}}
 .screen{position:relative;background:#000;border-radius:22px;padding:10px;width:min(380px,90vw);user-select:none}
 .screen img{width:100%;display:block;border-radius:12px;cursor:crosshair;-webkit-user-drag:none;min-height:300px;background:#111}
+.screen canvas.live-canvas{width:auto;max-width:100%;max-height:74vh;height:auto;margin:0 auto;display:block;border-radius:12px;cursor:crosshair;touch-action:none;outline:none;background:#111}
+.screen canvas.live-canvas:focus{box-shadow:0 0 0 2px var(--gold,#C9A84C)}
 .screen .fps{position:absolute;top:16px;right:18px;font-size:11px;color:#9f9;background:#0008;padding:1px 6px;border-radius:6px}
 .keys{display:flex;gap:6px;justify-content:center;margin-top:8px}.keys button{background:#222;color:#fff;border-color:#333}
 .phone img.live{opacity:1}

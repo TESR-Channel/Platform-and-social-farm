@@ -83,7 +83,7 @@ async function stationStart(groupId) {
   STATION.group = g; localStorage.setItem('farm_station_group', g.id);
   STATION.agent = STATION.core.createAgent({
     server: location.origin, token: g.agent_token, driver: stationDriver, flows: STATION.flows, version: ME.version,
-    log: slog, liveFrameMs: 350, idleFrameMs: 15000,
+    log: slog, liveFrameMs: 150, idleFrameMs: 5000,
     onUpdate: async () => { slog('มีเวอร์ชันใหม่ — รีโหลดหน้าเว็บเพื่ออัปเดตสถานี'); setTimeout(() => location.reload(), 3000); },
   });
   STATION.agent.start();

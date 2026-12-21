@@ -59,6 +59,6 @@ async function selfUpdate(latest) {
 
 createAgent({
   server: SERVER, token: TOKEN, driver, flows, version: VERSION,
-  liveFrameMs: Number(process.env.LIVE_FRAME_MS || 400), idleFrameMs: Number(process.env.SCREEN_EVERY_MS || 15000),
+  liveFrameMs: Number(process.env.LIVE_FRAME_MS || 150), idleFrameMs: Number(process.env.SCREEN_EVERY_MS || 15000),
   onUpdate: selfUpdate,
 }).start();

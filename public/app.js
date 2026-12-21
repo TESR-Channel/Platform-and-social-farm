@@ -141,9 +141,10 @@ function route() {
 const view = html => { $('#view').innerHTML = html; };
 // หน้าเก่าที่ยังโหลดข้อมูลค้างอยู่ จะไม่วาดทับหน้าใหม่
 const stale = id => id !== RID;
-const modal = html => { clearInterval(window.__mt); $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); };
+const modalCleanup = () => { const f = window.__mc; window.__mc = null; try { f?.(); } catch { /* ไม่เป็นไร */ } };
+const modal = html => { clearInterval(window.__mt); modalCleanup(); $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); };
 $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
-const closeModal = () => { $('#modal').classList.add('hidden'); clearInterval(window.__mt); };
+const closeModal = () => { $('#modal').classList.add('hidden'); clearInterval(window.__mt); modalCleanup(); };
 
 // ---------------- progress UI ----------------
 function jobCard(p) {
@@ -410,6 +411,7 @@ function openRemote(d) {
     <div class="remote" style="margin-top:14px">
       <div><div class="screen"><img id="rScr" draggable="false"><span class="fps" id="rFps"></span></div>
         <div class="keys"><button data-k="back">◀ กลับ</button><button data-k="home">● หน้าหลัก</button><button data-k="recents">▢ แอปล่าสุด</button><button data-k="power">⏻</button><button data-k="volup">🔊</button><button data-k="voldown">🔉</button></div>
+        <p class="small" style="text-align:center;margin:6px 0 0" id="rMode"></p>
         <p class="small muted" style="text-align:center">คลิก = แตะ · ลากเมาส์ = ปัด/เลื่อน · ล้อเมาส์ = เลื่อนขึ้นลง</p></div>
       <div>
         <h2>พิมพ์ข้อความ</h2><form id="rText" class="row"><input name="t" placeholder="พิมพ์แล้วกด Enter (รองรับภาษาไทย)" style="flex:1"><button>ส่ง</button><button type="button" data-k2="enter">⏎ Enter</button><button type="button" data-k2="del">⌫</button></form>
@@ -420,16 +422,42 @@ function openRemote(d) {
         <div class="logbox" id="rLog" style="margin-top:10px">บันทึกคำสั่งจะแสดงที่นี่</div>
         <h2 style="margin-top:16px">สั่งงานเครื่องนี้</h2><a href="#tools" onclick="closeModal()"><button class="primary">เลือกเครื่องมือ (Auto Post / อุ่นบัญชี ...)</button></a>
       </div></div>`);
-  const img = $('#rScr'); let alive = true, last = 0, n = 0, t0 = Date.now();
-  const send = cmd => api(`/api/devices/${d.id}/input`, { method: 'POST', body: cmd }).catch(e => toast(e.message));
-  // ภาพสด: ขอภาพใหม่ทันทีที่ภาพเก่าโหลดเสร็จ
-  const next = () => { if (!alive || $('#modal').classList.contains('hidden')) { alive = false; return; } img.src = media(`/api/devices/${d.id}/frame?t=${Date.now()}`); };
-  img.onload = () => { n++; if (Date.now() - t0 > 2000) { $('#rFps').textContent = `${(n * 1000 / (Date.now() - t0)).toFixed(1)} fps`; n = 0; t0 = Date.now(); } setTimeout(next, 250); };
-  img.onerror = () => { $('#rFps').textContent = 'รอภาพจาก agent...'; setTimeout(next, 1500); };
-  api(`/api/devices/${d.id}/live`, { method: 'POST' }); next();
-  const keep = setInterval(() => alive ? api(`/api/devices/${d.id}/live`, { method: 'POST' }).catch(() => {}) : clearInterval(keep), 10000);
+  const img = $('#rScr'); let alive = true, last = 0, n = 0, t0 = Date.now(), live = null, polling = false;
+  const post = cmd => api(`/api/devices/${d.id}/input`, { method: 'POST', body: cmd }).catch(e => toast(e.message));
+  // ถ้าจอสดเปิดอยู่ ส่งตรงถึงมือถือทันที; ไม่งั้นส่งผ่านเซิร์ฟเวอร์ให้ agent ทำ
+  const send = cmd => {
+    if (live) {
+      const go = cmd.type === 'key' ? live.key(cmd.key) : cmd.type === 'text' ? live.text(cmd.text) : cmd.type === 'launch' ? live.launch(cmd.package) : null;
+      if (go) return go.catch(() => post(cmd));
+    }
+    return post(cmd);
+  };
+  const mode = t => { const m = $('#rMode'); if (m) m.innerHTML = t; };
+  window.__mc = () => { alive = false; live?.close(); live = null; };
+  // ---- แบบภาพนิ่ง (ใช้ได้ทุกที่ แม้มือถืออยู่คนละที่กับคอมที่เปิดดู) ----
+  const next = () => { if (!alive || !polling || $('#modal').classList.contains('hidden')) return; img.src = media(`/api/devices/${d.id}/frame?t=${Date.now()}`); };
+  img.onload = () => { n++; if (Date.now() - t0 > 2000) { $('#rFps').textContent = `${(n * 1000 / (Date.now() - t0)).toFixed(1)} fps`; n = 0; t0 = Date.now(); } setTimeout(next, 60); };
+  img.onerror = () => { if (!polling) return; $('#rFps').textContent = 'รอภาพจาก agent...'; setTimeout(next, 1500); };
+  let keep = null;
+  const startPolling = why => {
+    if (polling || !alive) return; polling = true; img.style.display = '';
+    mode(`📷 ภาพนิ่ง${why ? ` <span class="muted">(${esc(why)})</span>` : ''}`);
+    api(`/api/devices/${d.id}/live`, { method: 'POST' }).catch(() => {}); next();
+    keep = setInterval(() => alive ? api(`/api/devices/${d.id}/live`, { method: 'POST' }).catch(() => {}) : clearInterval(keep), 10000);
+  };
+  // ---- แบบวิดีโอสด (มือถือเสียบ USB กับคอมเครื่องนี้) ----
+  if (window.FarmLive?.available(d)) {
+    img.style.display = 'none'; $('#rFps').textContent = 'กำลังเปิดจอสด...'; mode('🎬 กำลังเปิดจอสด...');
+    FarmLive.open(d, img.parentElement, {
+      onStats: s => { $('#rFps').textContent = `${Math.round(s.fps)} fps`; },
+      onEnd: err => { if (!alive) return; live = null; toast(err ? `จอสดหยุด: ${err.message}` : 'จอสดหยุด — สลับเป็นภาพนิ่ง'); startPolling('จอสดหยุด'); },
+    }).then(s => {
+      if (!alive) return s.close();
+      live = s; mode('🎬 จอสด (วิดีโอ) <span class="muted">· คลิกที่จอแล้วพิมพ์ได้ · คลิกขวา = กลับ</span>');
+    }).catch(e => { console.warn('live', e); startPolling(`เปิดจอสดไม่ได้: ${e.message}`); });
+  } else startPolling(window.STATION?.phones?.size ? 'มือถือนี้ไม่ได้เสียบกับคอมเครื่องนี้' : '');
   const logT = setInterval(async () => { if (!alive) return clearInterval(logT); const l = await api(`/api/devices/${d.id}/log`).catch(() => []); if (l.length) $('#rLog').textContent = l.map(x => x.text).join('\n\n'); }, 3000);
-  // เมาส์ -> แตะ/ปัด (พิกัดแบบสัดส่วน 0-1 ใช้ได้กับทุกขนาดจอ)
+  // เมาส์ -> แตะ/ปัด (พิกัดแบบสัดส่วน 0-1 ใช้ได้กับทุกขนาดจอ) — ใช้ตอนเป็นภาพนิ่ง
   let down = null;
   const pos = e => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
   img.onmousedown = e => { down = { ...pos(e), t: Date.now() }; e.preventDefault(); };

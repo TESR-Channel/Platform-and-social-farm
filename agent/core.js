@@ -13,7 +13,7 @@
   const b64 = s => (typeof Buffer !== 'undefined' ? Buffer.from(s, 'utf8').toString('base64') : btoa(String.fromCharCode(...new TextEncoder().encode(s))));
   const fromDataUrl = d => { const s = d.split(',')[1]; if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64')); const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 
-  function createAgent({ server, token, driver, flows, version, log = console.log, liveFrameMs = 400, idleFrameMs = 5000, onUpdate }) {
+  function createAgent({ server, token, driver, flows, version, log = console.log, liveFrameMs = 150, idleFrameMs = 5000, onUpdate }) {
     const busy = new Set(); const sizes = new Map(); let devices = []; let stopped = false;
     const status = new Map();   // serial -> ข้อความสถานะ (ให้หน้าเว็บสถานีแสดง)
     const setStatus = (serial, text) => { status.set(serial, { text, at: Date.now() }); };
@@ -84,10 +84,12 @@
     }
     async function liveLoop() {
       const lastShot = new Map();
+      let anyLive = false;
       while (!stopped) {
         const serials = devices.map(d => d.serial);
         try {
           const st = serials.length ? await call('/api/agent/sync', { serials }) : {};
+          anyLive = serials.some(x => st[x]?.live);
           await Promise.all(serials.map(async serial => {
             const s = st[serial] || {};
             for (const c of s.commands || []) await runCommand(serial, c).catch(e => call('/api/agent/log', { serial, text: `คำสั่ง ${c.type} ไม่สำเร็จ: ${e.message}` }).catch(() => {}));
@@ -99,7 +101,7 @@
             await fetch(`${server}/api/agent/frame?serial=${encodeURIComponent(serial)}&w=${w}&h=${h}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' }, body: png }).catch(() => {});
           }));
         } catch (e) { log(`live: ${e.message}`); await sleep(2000); }
-        await sleep(liveFrameMs);
+        await sleep(anyLive ? liveFrameMs : 400);
       }
     }
 
