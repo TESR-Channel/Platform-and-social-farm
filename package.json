@@ -1,6 +1,6 @@
 {
   "name": "farm-channel-app",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "เว็บแอปฟาร์มช่อง TikTok / YouTube / Facebook / Instagram แบบ subscription",
   "main": "desktop/main.js",
@@ -81,10 +81,11 @@
       "artifactName": "FarmHub-Setup-${version}-Windows.${ext}"
     },
     "nsis": {
-      "oneClick": false,
+      "oneClick": true,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": true,
       "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
       "shortcutName": "FarmHub",
       "deleteAppDataOnUninstall": false
     },
@@ -107,8 +108,9 @@
       ],
       "category": "public.app-category.business",
       "icon": "desktop/build/icon.png",
-      "identity": null,
-      "artifactName": "FarmHub-${version}-Mac-${arch}.${ext}"
+      "identity": "-",
+      "artifactName": "FarmHub-${version}-Mac-${arch}.${ext}",
+      "hardenedRuntime": false
     },
     "dmg": {
       "title": "FarmHub ${version}"
@@ -137,9 +139,8 @@
       "syncDesktopName": true
     },
     "deb": {
-      "depends": [
-        "android-sdk-platform-tools-common"
-      ]
+      "afterInstall": "desktop/build/linux-after-install.sh",
+      "afterRemove": "desktop/build/linux-after-remove.sh"
     }
   },
   "desktopName": "farmhub.desktop"

@@ -75,6 +75,23 @@ function setupUsb(ses) {
   });
 }
 
+// ---------- Linux: สิทธิ์ USB ครั้งแรก (ตัว .deb ลงให้แล้วตอนติดตั้ง ตัว AppImage ถามครั้งเดียว) ----------
+const UDEV_RULE = 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:ff4201:*", MODE="0666", TAG+="uaccess"';
+async function ensureLinuxUsb() {
+  if (process.platform !== 'linux') return;
+  const known = ['/etc/udev/rules.d/51-farmhub-android.rules', '/etc/udev/rules.d/51-android.rules', '/lib/udev/rules.d/51-android.rules', '/usr/lib/udev/rules.d/51-android.rules'];
+  const skipFile = path.join(app.getPath('userData'), 'usb-setup-skipped');
+  if (known.some(f => fs.existsSync(f)) || fs.existsSync(skipFile)) return;
+  const r = await dialog.showMessageBox({ type: 'question', title: 'ตั้งค่า USB ครั้งแรก', buttons: ['ตั้งค่าเลย', 'ข้าม'], defaultId: 0, cancelId: 1,
+    message: 'ให้ FarmHub ต่อมือถือ Android ทาง USB ได้', detail: 'ทำครั้งเดียว ระบบจะถามรหัสผ่านเครื่อง (สิทธิ์ผู้ดูแล) เพื่อเพิ่มสิทธิ์ USB สำหรับมือถือ Android' });
+  if (r.response !== 0) { fs.writeFileSync(skipFile, '1'); return; }
+  const script = `printf '%s\\n' '# FarmHub by TESR — Android ADB over USB' '${UDEV_RULE}' > /etc/udev/rules.d/51-farmhub-android.rules && udevadm control --reload-rules && udevadm trigger --subsystem-match=usb`;
+  await new Promise(res => require('child_process').execFile('pkexec', ['/bin/sh', '-c', script], err => {
+    if (err) dialog.showMessageBox({ type: 'warning', title: 'ตั้งค่า USB ไม่สำเร็จ', message: 'ตั้งค่าสิทธิ์ USB ไม่สำเร็จ', detail: 'ปิดแล้วเปิดแอปใหม่เพื่อลองอีกครั้ง หรือติดตั้งด้วยไฟล์ .deb แทน (ตั้งค่าให้เองตอนติดตั้ง)' });
+    res();
+  }));
+}
+
 // ---------- หน้าต่าง + ถาด ----------
 function showWindow() {
   if (!win) return createWindow();
@@ -138,6 +155,7 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   setupUpdater();
+  ensureLinuxUsb().catch(() => {});
   app.on('activate', showWindow);
 });
 app.on('before-quit', () => { quitting = true; });

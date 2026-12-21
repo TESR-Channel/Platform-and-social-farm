@@ -125,8 +125,8 @@ PAGES.station = async () => {
       <div class="card"><h2>เช็กความพร้อม</h2><ul class="readiness">
         ${APP ? chk(!!navigator.usb, 'แอป FarmHub บนคอม ต่อ USB ได้ในตัว') : `${chk(!!navigator.usb, 'เบราว์เซอร์รองรับ WebUSB (Chrome / Edge บนคอม Windows, Mac, Linux, ChromeOS)')}
         ${chk(window.isSecureContext, 'เว็บเปิดผ่าน https:// (หรือ localhost)')}`}
-        ${APP && window.FARM_APP.platform === 'win32' ? '<li>☑️ Windows: ติดตั้งไดรเวอร์ USB ของมือถือ (WinUSB) ครั้งแรกครั้งเดียว <a href="#manual?s=install">ดูวิธี</a></li>' : ''}
-        ${APP && window.FARM_APP.platform === 'linux' ? '<li>☑️ Linux: ติดตั้งแพ็กเกจ android-sdk-platform-tools-common (กฎ udev) ครั้งแรกครั้งเดียว</li>' : ''}
+        ${APP && window.FARM_APP.platform === 'win32' ? '<li>☑️ Windows: มือถือ Android 10 ขึ้นไปใช้ได้เลย รุ่นเก่ากว่าต้องลงไดรเวอร์ USB ก่อน <a href="#manual?s=install">ดูวิธี</a></li>' : ''}
+        ${APP && window.FARM_APP.platform === 'linux' ? '<li>☑️ Linux: สิทธิ์ USB ตั้งให้แล้วตอนติดตั้ง (.deb) หรือตอนเปิดแอปครั้งแรก (.AppImage)</li>' : ''}
         <li>☑️ เปิด "USB debugging" ในมือถือทุกเครื่อง</li>
         <li>☑️ ปิดโปรแกรมอื่นที่จับมือถือ เช่น adb, Android Studio, scrcpy</li>
         <li>☑️ ${APP ? 'ปิดหน้าต่างได้ แอปยังทำงานต่อที่ถาด (ไอคอนมุมจอ) — คลิกขวา > ออก เมื่อต้องการหยุด' : 'เปิดแท็บนี้ค้างไว้ ไม่ย่อหน้าต่าง (เปิดเป็นหน้าต่างแยกได้)'}</li></ul>
